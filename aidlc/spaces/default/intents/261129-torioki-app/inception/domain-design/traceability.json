@@ -1,0 +1,55 @@
+{
+  "stage": "domain-design",
+  "upstream_ids": [
+    "US1.1",
+    "US1.2",
+    "US1.3",
+    "US2.3",
+    "US1.4",
+    "US2.1",
+    "US2.2",
+    "US2.4"
+  ],
+  "coverage": [
+    {
+      "id": "US1.1",
+      "status": "OK",
+      "target": "EventManagement"
+    },
+    {
+      "id": "US1.2",
+      "status": "OK",
+      "target": "BandManagement"
+    },
+    {
+      "id": "US1.3",
+      "status": "OK",
+      "target": "ReservationManagement"
+    },
+    {
+      "id": "US2.3",
+      "status": "OK",
+      "target": "EventManagement"
+    },
+    {
+      "id": "US1.4",
+      "status": "OK",
+      "target": "ReservationManagement"
+    },
+    {
+      "id": "US2.1",
+      "status": "OK",
+      "target": "BandManagement"
+    },
+    {
+      "id": "US2.2",
+      "status": "OK",
+      "target": "BandManagement"
+    },
+    {
+      "id": "US2.4",
+      "status": "OK",
+      "target": "ReservationManagement"
+    }
+  ]
+}
