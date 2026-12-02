@@ -1,0 +1,43 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createApi } from '../../src/api.js';
+import { createSessionService } from '../../src/auth.js';
+import type { Store } from '../../src/store.js';
+
+const session = createSessionService(Buffer.alloc(32, 1).toString('base64url'));
+const { token } = session.issue('line', 1);
+const getEvent = vi.fn();
+const getBandMembership = vi.fn(async () => false);
+const api = createApi({
+  store: { getEvent, getBandMembership, resolveParticipant: vi.fn() } as unknown as Store,
+  sessions: session,
+  verifyLine: async () => 'line',
+  now: () => 2,
+  log: vi.fn(),
+});
+
+describe('the screen API boundary', () => {
+  it('rejects unauthenticated access to private routes', async () => {
+    expect(await api({ method: 'GET', path: '/api/v1/bands' })).toMatchObject({ statusCode: 401 });
+  });
+  it('exchanges LINE identity for a bearer session', async () => {
+    const result = await api({ method: 'POST', path: '/api/v1/session', body: JSON.stringify({ idToken: 'id' }) });
+    expect(result.statusCode).toBe(200);
+    expect(session.read(JSON.parse(result.body).token, 2)).toBeDefined();
+  });
+  it('rejects an operator outside the requested band', async () => {
+    expect(await api({ method: 'GET', path: '/api/v1/bands/b/events/e/reservations', authorization: 'Bearer ' + token }))
+      .toMatchObject({ statusCode: 403 });
+    expect(getEvent).not.toHaveBeenCalled();
+  });
+  it('returns 404 for an unpublished event', async () => {
+    getEvent.mockResolvedValue({ publicationState: 'draft' });
+    expect(await api({ method: 'GET', path: '/api/v1/events/e', authorization: 'Bearer ' + token }))
+      .toMatchObject({ statusCode: 404 });
+  });
+  it('returns a generic 500 on storage failure', async () => {
+    getEvent.mockRejectedValue(new Error('private upstream detail'));
+    const result = await api({ method: 'GET', path: '/api/v1/events/e', authorization: 'Bearer ' + token });
+    expect(result.statusCode).toBe(500);
+    expect(result.body).not.toContain('private upstream detail');
+  });
+});

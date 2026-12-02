@@ -1,0 +1,56 @@
+{
+  "stage": "nfr-design",
+  "unit": "u1-reservation-core",
+  "upstream_ids": [
+    "NFR4.1",
+    "NFR1.1",
+    "NFR3.1",
+    "NFR2.1",
+    "NFR3.2",
+    "NFR2.2",
+    "NFR5.1",
+    "NFR5.2"
+  ],
+  "coverage": [
+    {
+      "id": "NFR4.1",
+      "status": "OK",
+      "target": "performance-design.md のステージング計測"
+    },
+    {
+      "id": "NFR1.1",
+      "status": "OK",
+      "target": "security-design.md の本人・運営権限の照合"
+    },
+    {
+      "id": "NFR3.1",
+      "status": "OK",
+      "target": "security-design.md の暗号化・保持方針"
+    },
+    {
+      "id": "NFR2.1",
+      "status": "OK",
+      "target": "scalability-design.md の条件付きトランザクション"
+    },
+    {
+      "id": "NFR3.2",
+      "status": "OK",
+      "target": "scalability-design.md の保存量試算"
+    },
+    {
+      "id": "NFR2.2",
+      "status": "OK",
+      "target": "reliability-design.md の重複防止"
+    },
+    {
+      "id": "NFR5.1",
+      "status": "OK",
+      "target": "reliability-design.md の本人一覧"
+    },
+    {
+      "id": "NFR5.2",
+      "status": "OK",
+      "target": "reliability-design.md の検証データ再作成"
+    }
+  ]
+}

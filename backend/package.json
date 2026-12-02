@@ -1,0 +1,23 @@
+{
+  "name": "@torioki/backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "coverage": "vitest run --coverage",
+    "bundle": "esbuild src/handler.ts --bundle --platform=node --target=node22 --outfile=dist/handler.cjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.900.0",
+    "@aws-sdk/client-ssm": "^3.1175.0",
+    "@aws-sdk/lib-dynamodb": "^3.900.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.0",
+    "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "^3.2.0",
+    "esbuild": "^0.28.2",
+    "typescript": "~5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

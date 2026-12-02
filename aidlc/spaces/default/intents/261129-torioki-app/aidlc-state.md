@@ -54,6 +54,20 @@
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+- **Construction Verification Command**: DYNAMODB_LOCAL_ENDPOINT=http://127.0.0.1:8765 npm run coverage --prefix backend
+
 ## Phase Progress
 <!-- Status values: Pending, Active, Verified, Skipped -->
 
@@ -114,7 +128,7 @@
 - **Current Stage**: functional-design
 - **Next Stage**: nfr-requirements
 - **Status**: Running
-- **Last Updated**: 2026-11-29T12:34:32Z
+- **Last Updated**: 2026-11-30T06:39:56Z
 
 ## Session Resume Point
 - **Last Completed Stage**: delivery-planning

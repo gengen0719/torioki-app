@@ -1,0 +1,82 @@
+{
+  "stage": "code-generation",
+  "unit": "u1-reservation-core",
+  "version": 1,
+  "writes": [
+    {
+      "path": ".github/workflows/reservation-core.yml"
+    },
+    {
+      "path": "backend/.gitignore"
+    },
+    {
+      "path": "backend/package-lock.json"
+    },
+    {
+      "path": "backend/package.json"
+    },
+    {
+      "path": "backend/src/api.ts"
+    },
+    {
+      "path": "backend/src/auth.ts"
+    },
+    {
+      "path": "backend/src/events.ts"
+    },
+    {
+      "path": "backend/src/handler.ts"
+    },
+    {
+      "path": "backend/src/reservations.ts"
+    },
+    {
+      "path": "backend/src/store.ts"
+    },
+    {
+      "path": "backend/tests/u1/api.test.ts"
+    },
+    {
+      "path": "backend/tests/u1/auth.test.ts"
+    },
+    {
+      "path": "backend/tests/u1/events.test.ts"
+    },
+    {
+      "path": "backend/tests/u1/infra.test.ts"
+    },
+    {
+      "path": "backend/tests/u1/reservations.test.ts"
+    },
+    {
+      "path": "backend/tests/u1/store.integration.test.ts"
+    },
+    {
+      "path": "backend/tsconfig.json"
+    },
+    {
+      "path": "backend/vitest.config.ts"
+    },
+    {
+      "path": "infrastructure/.gitignore"
+    },
+    {
+      "path": "infrastructure/cdk.json"
+    },
+    {
+      "path": "infrastructure/package-lock.json"
+    },
+    {
+      "path": "infrastructure/package.json"
+    },
+    {
+      "path": "infrastructure/src/app.ts"
+    },
+    {
+      "path": "infrastructure/src/staging.ts"
+    },
+    {
+      "path": "infrastructure/tsconfig.json"
+    }
+  ]
+}

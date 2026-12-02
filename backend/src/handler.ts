@@ -1,0 +1,49 @@
+import type { APIGatewayProxyHandlerV2 } from 'aws-lambda';
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { SSMClient, GetParameterCommand } from '@aws-sdk/client-ssm';
+import { createApi } from './api.js';
+import { createLineVerifier, createSessionService } from './auth.js';
+import { createDynamoStore } from './store.js';
+
+async function loadApi() {
+  const { TABLE_NAME, SESSION_KEY_PARAMETER, LINE_CHANNEL_ID, SHARE_ORIGIN } = process.env;
+  if (!TABLE_NAME || !SESSION_KEY_PARAMETER || !LINE_CHANNEL_ID) throw new Error('Missing runtime configuration');
+  const parameter = await new SSMClient({}).send(
+    new GetParameterCommand({ Name: SESSION_KEY_PARAMETER, WithDecryption: true }),
+  );
+  if (!parameter.Parameter?.Value) throw new Error('Missing session key');
+  return createApi({
+    store: createDynamoStore(DynamoDBDocumentClient.from(new DynamoDBClient({ maxAttempts: 1 })), TABLE_NAME),
+    sessions: createSessionService(parameter.Parameter.Value),
+    verifyLine: createLineVerifier(LINE_CHANNEL_ID),
+    now: Date.now,
+    log: entry => console.error(JSON.stringify(entry)),
+    shareOrigin: SHARE_ORIGIN,
+  });
+}
+
+let api: ReturnType<typeof loadApi> | undefined;
+
+export const handler: APIGatewayProxyHandlerV2 = async event => {
+  try {
+    api ??= loadApi();
+    return await (await api)({
+      method: event.requestContext.http.method,
+      path: event.rawPath,
+      authorization: event.headers.authorization,
+      body: event.isBase64Encoded && event.body ? Buffer.from(event.body, 'base64').toString() : event.body,
+      requestId: event.requestContext.requestId,
+    });
+  } catch {
+    api = undefined;
+    console.error(JSON.stringify({
+      requestId: event.requestContext.requestId, operation: 'configuration', outcome: 'INTERNAL_ERROR', timestamp: new Date().toISOString(),
+    }));
+    return {
+      statusCode: 500,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+      body: JSON.stringify({ code: 'INTERNAL_ERROR', message: 'The operation could not be completed' }),
+    };
+  }
+};
