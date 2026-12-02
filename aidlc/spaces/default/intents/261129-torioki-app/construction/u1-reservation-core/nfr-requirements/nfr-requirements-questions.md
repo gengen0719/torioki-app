@@ -32,3 +32,17 @@ C. 参照できる資料はない。既に決めたLINEとAWSサーバーレス�
 X. Other (please specify)
 
 [Answer]:https://github.com/gengen0719/housework-calendar
+
+## Consolidated Summary Confirmation
+
+- 試用時の利用量と応答時間の数値目標は未定。残り枠が少ないときの同時申し込み、再送、上限引き下げとの競合を先に検証し、ステージングで応答時間を測定する。
+- 参加者情報の保存期間は原則として無期限とする。
+- 個人情報を含まない障害ログとHTTP 500の件数はAWSの管理画面で確認する。専用画面は設けない。
+- 技術構成の参照先は https://github.com/gengen0719/housework-calendar とする。
+
+成果物を作成する前に、回答のまとめをご確認ください。
+
+- Looks correct
+- Request changes
+
+[Answer]: Looks correct

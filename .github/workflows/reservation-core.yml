@@ -1,0 +1,92 @@
+name: Reservation core
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['backend/**', 'infrastructure/**', '.github/workflows/reservation-core.yml']
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:3.0.0
+        ports:
+          - 8000:8000
+    env:
+      DYNAMODB_LOCAL_ENDPOINT: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - run: npm ci --prefix backend
+      - run: npm ci --prefix infrastructure
+      - run: npm run typecheck --prefix backend
+      - run: npm run typecheck --prefix infrastructure
+      - run: npm run coverage --prefix backend
+      - run: npm run synth --prefix infrastructure
+
+  deploy-staging:
+    if: github.event_name == 'push'
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: torioki-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ap-northeast-1
+      TORIOKI_AWS_ACCOUNT: ${{ vars.TORIOKI_AWS_ACCOUNT }}
+      TORIOKI_LINE_CHANNEL_ID: ${{ vars.TORIOKI_LINE_CHANNEL_ID }}
+      TORIOKI_SHARE_ORIGIN: ${{ vars.TORIOKI_SHARE_ORIGIN }}
+      TORIOKI_ARTIFACT_BUCKET: ${{ vars.TORIOKI_ARTIFACT_BUCKET }}
+      TORIOKI_EXECUTION_ROLE: ${{ vars.TORIOKI_EXECUTION_ROLE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - id: check-main
+        name: Skip superseded commits
+        shell: bash
+        run: |
+          current=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [[ "$current" == "$GITHUB_SHA" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check-main.outputs.current == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - if: steps.check-main.outputs.current == 'true'
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ vars.TORIOKI_DEPLOY_ROLE }}
+          allowed-account-ids: ${{ vars.TORIOKI_AWS_ACCOUNT }}
+      - if: steps.check-main.outputs.current == 'true'
+        shell: bash
+        run: |
+          : "${TORIOKI_AWS_ACCOUNT:?}" "${TORIOKI_LINE_CHANNEL_ID:?}" "${TORIOKI_ARTIFACT_BUCKET:?}" "${TORIOKI_EXECUTION_ROLE:?}"
+          npm ci --prefix backend
+          npm ci --prefix infrastructure
+          npm run bundle --prefix backend
+          npm run synth --prefix infrastructure
+          object_key="torioki/staging/$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
+          zip -j backend/dist/api.zip backend/dist/handler.cjs
+          aws s3 cp backend/dist/api.zip "s3://$TORIOKI_ARTIFACT_BUCKET/$object_key"
+          aws cloudformation deploy --stack-name ToriokiStaging \
+            --template-file infrastructure/cdk.out/ToriokiStaging.template.json \
+            --capabilities CAPABILITY_NAMED_IAM --role-arn "$TORIOKI_EXECUTION_ROLE" \
+            --parameter-overrides "ArtifactBucket=$TORIOKI_ARTIFACT_BUCKET" "ArtifactKey=$object_key" \
+            --no-fail-on-empty-changeset
+          endpoint=$(aws cloudformation describe-stacks --stack-name ToriokiStaging \
+            --query "Stacks[0].Outputs[?OutputKey=='ApiEndpoint'].OutputValue | [0]" --output text)
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$endpoint/api/v1/bands")
+          test "$status" = 401
