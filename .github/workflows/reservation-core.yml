@@ -3,7 +3,7 @@ name: Reservation core
 on:
   pull_request:
     branches: [main]
-    paths: ['backend/**', 'infrastructure/**', '.github/workflows/reservation-core.yml']
+    paths: ['backend/**', 'front/**', 'infrastructure/**', '.github/workflows/reservation-core.yml']
   push:
     branches: [main]
 
@@ -27,7 +27,12 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix backend
       - run: npm ci --prefix infrastructure
+      - run: npm ci --prefix front
+      - run: npm --prefix front exec -- vitest run --root front tests/u2
+      - run: npm run build --prefix front
+      - run: npm run lint --prefix front
       - run: npm run typecheck --prefix backend
+      - run: npm run bundle --prefix backend
       - run: npm run typecheck --prefix infrastructure
       - run: npm run coverage --prefix backend
       - run: npm run synth --prefix infrastructure
@@ -47,6 +52,7 @@ jobs:
       AWS_REGION: ap-northeast-1
       TORIOKI_AWS_ACCOUNT: ${{ vars.TORIOKI_AWS_ACCOUNT }}
       TORIOKI_LINE_CHANNEL_ID: ${{ vars.TORIOKI_LINE_CHANNEL_ID }}
+      VITE_TORIOKI_LIFF_ID: ${{ vars.TORIOKI_LIFF_ID }}
       TORIOKI_SHARE_ORIGIN: ${{ vars.TORIOKI_SHARE_ORIGIN }}
       TORIOKI_ARTIFACT_BUCKET: ${{ vars.TORIOKI_ARTIFACT_BUCKET }}
       TORIOKI_EXECUTION_ROLE: ${{ vars.TORIOKI_EXECUTION_ROLE }}
@@ -74,8 +80,10 @@ jobs:
         shell: bash
         run: |
           : "${TORIOKI_AWS_ACCOUNT:?}" "${TORIOKI_LINE_CHANNEL_ID:?}" "${TORIOKI_ARTIFACT_BUCKET:?}" "${TORIOKI_EXECUTION_ROLE:?}"
+          : "${VITE_TORIOKI_LIFF_ID:?}"
           npm ci --prefix backend
           npm ci --prefix infrastructure
+          npm ci --prefix front
           npm run bundle --prefix backend
           npm run synth --prefix infrastructure
           object_key="torioki/staging/$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
@@ -90,3 +98,19 @@ jobs:
             --query "Stacks[0].Outputs[?OutputKey=='ApiEndpoint'].OutputValue | [0]" --output text)
           status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$endpoint/api/v1/bands")
           test "$status" = 401
+          output() {
+            aws cloudformation describe-stacks --stack-name ToriokiStaging \
+              --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue | [0]" --output text
+          }
+          frontend_origin=$(output FrontendOrigin)
+          frontend_bucket=$(output FrontendBucket)
+          distribution=$(output FrontendDistributionId)
+          VITE_TORIOKI_API_ORIGIN="$endpoint" npm run build --prefix front
+          aws s3 sync front/dist/assets "s3://$frontend_bucket/assets" --cache-control 'public,max-age=31536000,immutable'
+          aws s3 sync front/dist "s3://$frontend_bucket" --exclude 'assets/*' --exclude 'index.html' --cache-control 'no-cache'
+          aws s3 cp front/dist/index.html "s3://$frontend_bucket/index.html" --cache-control 'no-cache'
+          invalidation=$(aws cloudfront create-invalidation --distribution-id "$distribution" \
+            --paths '/' '/index.html' '/events/*' '/invitations/*' --query Invalidation.Id --output text)
+          aws cloudfront wait invalidation-completed --distribution-id "$distribution" --id "$invalidation"
+          curl --fail --silent --show-error "$frontend_origin/" --output /dev/null
+          curl --fail --silent --show-error "$frontend_origin/events/smoke-test" --output /dev/null
