@@ -40,3 +40,58 @@
 .read-the-docs {
   color: #888;
 }
+.reservation-app {
+  color-scheme: light;
+  width: min(100% - 2rem, 42rem);
+  margin: 2rem auto;
+  color: #182521;
+}
+
+.reservation-app fieldset {
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+
+.reservation-app nav,
+.reservation-app form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.65rem;
+  margin-block: 1rem;
+}
+
+.reservation-app section {
+  padding: 1.1rem;
+  margin-block: 1rem;
+  background: #eff5f1;
+  border-radius: 0.7rem;
+}
+
+.reservation-app label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.reservation-app input,
+.reservation-app select {
+  font: inherit;
+  max-width: 100%;
+  padding: 0.45rem;
+}
+
+.reservation-app button {
+  background: #214c3d;
+  color: white;
+}
+
+.reservation-app button:disabled {
+  opacity: 0.6;
+}
+
+.reservation-app ul {
+  display: grid;
+  gap: 0.7rem;
+  padding-inline-start: 1.25rem;
+}

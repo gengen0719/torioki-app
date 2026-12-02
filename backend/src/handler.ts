@@ -31,6 +31,7 @@ export const handler: APIGatewayProxyHandlerV2 = async event => {
     return await (await api)({
       method: event.requestContext.http.method,
       path: event.rawPath,
+      query: event.rawQueryString,
       authorization: event.headers.authorization,
       body: event.isBase64Encoded && event.body ? Buffer.from(event.body, 'base64').toString() : event.body,
       requestId: event.requestContext.requestId,

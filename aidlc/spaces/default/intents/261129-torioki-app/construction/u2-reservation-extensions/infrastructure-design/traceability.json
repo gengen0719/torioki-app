@@ -1,0 +1,38 @@
+{
+  "stage": "infrastructure-design",
+  "unit": "u2-reservation-extensions",
+  "upstream_ids": [
+    "NFR4.1",
+    "NFR1.1",
+    "NFR3.1",
+    "NFR2.1",
+    "NFR2.2"
+  ],
+  "coverage": [
+    {
+      "id": "NFR4.1",
+      "status": "OK",
+      "target": "monitoring-design.md"
+    },
+    {
+      "id": "NFR1.1",
+      "status": "OK",
+      "target": "infrastructure-specification.md のLambda実行権限"
+    },
+    {
+      "id": "NFR3.1",
+      "status": "OK",
+      "target": "infrastructure-specification.md のDynamoDBとmonitoring-design.mdのログ制限"
+    },
+    {
+      "id": "NFR2.1",
+      "status": "OK",
+      "target": "infrastructure-specification.md の既存テーブル"
+    },
+    {
+      "id": "NFR2.2",
+      "status": "OK",
+      "target": "infrastructure-specification.md の既存データとの互換性"
+    }
+  ]
+}

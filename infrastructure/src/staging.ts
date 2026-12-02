@@ -1,5 +1,7 @@
 import { App, BootstraplessSynthesizer, CfnOutput, CfnParameter, Duration, Stack, aws_apigatewayv2 as api, aws_dynamodb as dynamo, aws_iam as iam, aws_lambda as lambda, aws_logs as logs, aws_s3 as s3 } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
+import { Distribution, ViewerProtocolPolicy } from 'aws-cdk-lib/aws-cloudfront';
+import { S3BucketOrigin } from 'aws-cdk-lib/aws-cloudfront-origins';
 
 export const stageRegion = 'ap-northeast-1';
 export const stackName = 'ToriokiStaging';
@@ -26,6 +28,23 @@ export function createStagingStack(app: App, props: StageProps) {
   const artifactBucketName = new CfnParameter(stack, 'ArtifactBucket', { type: 'String' });
   const artifactKey = new CfnParameter(stack, 'ArtifactKey', { type: 'String' });
   const artifactBucket = s3.Bucket.fromBucketName(stack, 'ArtifactStore', artifactBucketName.valueAsString);
+  const frontendBucket = new s3.Bucket(stack, 'Frontend', {
+    bucketName: 'torioki-staging-web-' + props.account,
+    blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+    encryption: s3.BucketEncryption.S3_MANAGED,
+    enforceSSL: true,
+  });
+  const frontend = new Distribution(stack, 'FrontendDistribution', {
+    defaultRootObject: 'index.html',
+    defaultBehavior: {
+      origin: S3BucketOrigin.withOriginAccessControl(frontendBucket),
+      viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+    },
+    errorResponses: [403, 404].map(httpStatus => ({
+      httpStatus, responseHttpStatus: 200, responsePagePath: '/index.html', ttl: Duration.seconds(0),
+    })),
+  });
+  const frontendOrigin = 'https://' + frontend.distributionDomainName;
 
   const table = new dynamo.Table(stack, 'Data', {
     tableName: 'torioki-staging-data',
@@ -60,13 +79,13 @@ export function createStagingStack(app: App, props: StageProps) {
       TABLE_NAME: table.tableName,
       LINE_CHANNEL_ID: props.channelId,
       SESSION_KEY_PARAMETER: sessionParameter,
-      ...(origin ? { SHARE_ORIGIN: origin.origin } : {}),
+      SHARE_ORIGIN: origin?.origin ?? frontendOrigin,
     },
   });
 
   fn.addToRolePolicy(new iam.PolicyStatement({
     actions: [
-      'dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:UpdateItem', 'dynamodb:PutItem', 'dynamodb:ConditionCheckItem',
+      'dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:Scan', 'dynamodb:UpdateItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem', 'dynamodb:ConditionCheckItem',
     ],
     resources: [table.tableArn],
   }));
@@ -78,11 +97,12 @@ export function createStagingStack(app: App, props: StageProps) {
   const http = new api.HttpApi(stack, 'Https', {
     apiName: 'torioki-staging',
     createDefaultStage: false,
-    corsPreflight: origin ? {
-      allowOrigins: [origin.origin],
+    corsPreflight: {
+      allowOrigins: origin ? [frontendOrigin, origin.origin] : [frontendOrigin],
       allowHeaders: ['authorization', 'content-type'],
-      allowMethods: [api.CorsHttpMethod.GET, api.CorsHttpMethod.POST, api.CorsHttpMethod.PATCH],
-    } : undefined,
+      exposeHeaders: ['x-next-cursor'],
+      allowMethods: [api.CorsHttpMethod.GET, api.CorsHttpMethod.POST, api.CorsHttpMethod.PATCH, api.CorsHttpMethod.PUT, api.CorsHttpMethod.DELETE],
+    },
   });
 
   const integration = new api.CfnIntegration(stack, 'LambdaIntegration', {
@@ -106,6 +126,9 @@ export function createStagingStack(app: App, props: StageProps) {
   });
 
   new CfnOutput(stack, 'ApiEndpoint', { value: http.apiEndpoint });
+  new CfnOutput(stack, 'FrontendOrigin', { value: frontendOrigin });
+  new CfnOutput(stack, 'FrontendBucket', { value: frontendBucket.bucketName });
+  new CfnOutput(stack, 'FrontendDistributionId', { value: frontend.distributionId });
   return stack;
 }
 
