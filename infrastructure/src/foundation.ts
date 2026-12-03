@@ -1,0 +1,152 @@
+import { App, ArnFormat, CfnOutput, RemovalPolicy, Stack, aws_iam as iam, aws_s3 as s3 } from 'aws-cdk-lib';
+import { stageRegion, stackName } from './staging.js';
+
+export const foundationStackName = 'ToriokiStagingFoundation';
+
+interface FoundationProps {
+  account: string;
+  repository: string;
+  existingOidcProvider: boolean;
+}
+
+export function createFoundationStack(app: App, props: FoundationProps) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(props.repository)) {
+    throw new Error('Specify TORIOKI_GITHUB_REPOSITORY as owner/repo');
+  }
+
+  const stack = new Stack(app, foundationStackName, {
+    env: { account: props.account, region: stageRegion },
+  });
+
+  const artifactBucket = new s3.Bucket(stack, 'Artifacts', {
+    blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+    encryption: s3.BucketEncryption.S3_MANAGED,
+    enforceSSL: true,
+    removalPolicy: RemovalPolicy.RETAIN,
+  });
+  const issuer = 'token.actions.githubusercontent.com';
+  const providerArn = stack.formatArn({
+    service: 'iam', region: '', resource: 'oidc-provider', resourceName: issuer,
+    arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
+  });
+  const provider = props.existingOidcProvider
+    ? iam.OidcProviderNative.fromOidcProviderArn(stack, 'GitHubOidc', providerArn)
+    : new iam.OidcProviderNative(stack, 'GitHubOidc', {
+      url: 'https://' + issuer, clientIds: ['sts.amazonaws.com'],
+    });
+  const deployRole = new iam.Role(stack, 'GitHubDeployRole', {
+    assumedBy: new iam.OpenIdConnectPrincipal(provider, {
+      StringEquals: {
+        [issuer + ':aud']: 'sts.amazonaws.com',
+        [issuer + ':sub']: 'repo:' + props.repository + ':environment:staging',
+      },
+    }),
+  });
+  const executionRole = new iam.Role(stack, 'CloudFormationExecutionRole', {
+    assumedBy: new iam.ServicePrincipal('cloudformation.amazonaws.com'),
+  });
+
+  const stagingStackArn = stack.formatArn({
+    service: 'cloudformation', resource: 'stack', resourceName: stackName + '/*',
+  });
+  const frontendBucketArn = 'arn:aws:s3:::torioki-staging-web-' + props.account;
+  const distributionArn = stack.formatArn({
+    service: 'cloudfront', region: '', resource: 'distribution', resourceName: '*',
+  });
+  const runtimeRoleArn = stack.formatArn({
+    service: 'iam', region: '', resource: 'role', resourceName: 'torioki-staging-api-runtime',
+  });
+
+  new iam.Policy(stack, 'DeployPolicy', {
+    roles: [deployRole],
+    statements: [
+      new iam.PolicyStatement({
+        actions: ['cloudformation:CreateChangeSet', 'cloudformation:DescribeChangeSet',
+          'cloudformation:ExecuteChangeSet', 'cloudformation:DescribeStacks',
+          'cloudformation:DescribeStackEvents'],
+        resources: [stagingStackArn],
+      }),
+      new iam.PolicyStatement({
+        actions: ['iam:PassRole'], resources: [executionRole.roleArn],
+        conditions: { StringEquals: { 'iam:PassedToService': 'cloudformation.amazonaws.com' } },
+      }),
+      new iam.PolicyStatement({
+        actions: ['s3:PutObject'], resources: [artifactBucket.arnForObjects('torioki/staging/*')],
+      }),
+      new iam.PolicyStatement({
+        actions: ['s3:ListBucket'], resources: [frontendBucketArn],
+      }),
+      new iam.PolicyStatement({
+        actions: ['s3:PutObject'], resources: [frontendBucketArn + '/*'],
+      }),
+      new iam.PolicyStatement({
+        actions: ['cloudfront:CreateInvalidation', 'cloudfront:GetInvalidation'],
+        resources: [distributionArn],
+      }),
+    ],
+  });
+
+  new iam.Policy(stack, 'ExecutionPolicy', {
+    roles: [executionRole],
+    statements: [
+      new iam.PolicyStatement({
+        actions: ['s3:GetObject'], resources: [artifactBucket.arnForObjects('torioki/staging/*')],
+      }),
+      new iam.PolicyStatement({
+        actions: ['s3:*'], resources: [frontendBucketArn],
+      }),
+      new iam.PolicyStatement({
+        actions: ['dynamodb:CreateTable', 'dynamodb:DescribeTable', 'dynamodb:UpdateTable',
+          'dynamodb:DeleteTable', 'dynamodb:TagResource', 'dynamodb:UntagResource', 'dynamodb:ListTagsOfResource'],
+        resources: [stack.formatArn({ service: 'dynamodb', resource: 'table', resourceName: 'torioki-staging-data' })],
+      }),
+      new iam.PolicyStatement({
+        actions: ['lambda:*'],
+        resources: [stack.formatArn({ service: 'lambda', resource: 'function', resourceName: 'torioki-staging-api', arnFormat: ArnFormat.COLON_RESOURCE_NAME })],
+      }),
+      new iam.PolicyStatement({
+        actions: ['logs:CreateLogGroup', 'logs:DeleteLogGroup', 'logs:PutRetentionPolicy',
+          'logs:DeleteRetentionPolicy', 'logs:TagResource', 'logs:UntagResource', 'logs:ListTagsForResource'],
+        resources: ['/aws/lambda/torioki-staging-api', '/aws/apigateway/torioki-staging'].flatMap(name =>
+          [name, name + ':*'].map(resourceName => stack.formatArn({
+            service: 'logs', resource: 'log-group', resourceName, arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+          })),
+        ),
+      }),
+      new iam.PolicyStatement({
+        actions: ['logs:DescribeLogGroups', 'logs:CreateLogDelivery', 'logs:PutResourcePolicy',
+          'logs:UpdateLogDelivery', 'logs:DeleteLogDelivery', 'logs:DescribeResourcePolicies',
+          'logs:GetLogDelivery', 'logs:ListLogDeliveries'],
+        resources: ['*'],
+      }),
+      new iam.PolicyStatement({
+        actions: ['iam:CreateRole', 'iam:GetRole', 'iam:UpdateAssumeRolePolicy', 'iam:DeleteRole',
+          'iam:PutRolePolicy', 'iam:GetRolePolicy', 'iam:DeleteRolePolicy', 'iam:ListRolePolicies',
+          'iam:TagRole', 'iam:UntagRole', 'iam:UpdateRole'],
+        resources: [runtimeRoleArn],
+      }),
+      new iam.PolicyStatement({
+        actions: ['iam:PassRole'], resources: [runtimeRoleArn],
+        conditions: { StringEquals: { 'iam:PassedToService': 'lambda.amazonaws.com' } },
+      }),
+      new iam.PolicyStatement({
+        actions: ['apigateway:GET', 'apigateway:POST', 'apigateway:PATCH', 'apigateway:PUT', 'apigateway:DELETE'],
+        resources: ['/apis', '/apis/*', '/tags/*'].map(path => 'arn:aws:apigateway:' + stageRegion + '::' + path),
+      }),
+      new iam.PolicyStatement({
+        actions: ['cloudfront:CreateDistribution', 'cloudfront:CreateDistributionWithTags',
+          'cloudfront:GetDistribution', 'cloudfront:GetDistributionConfig', 'cloudfront:UpdateDistribution',
+          'cloudfront:DeleteDistribution', 'cloudfront:ListTagsForResource', 'cloudfront:TagResource',
+          'cloudfront:UntagResource', 'cloudfront:CreateOriginAccessControl', 'cloudfront:GetOriginAccessControl',
+          'cloudfront:GetOriginAccessControlConfig', 'cloudfront:UpdateOriginAccessControl',
+          'cloudfront:DeleteOriginAccessControl'],
+        resources: ['*'],
+      }),
+    ],
+  });
+
+  new CfnOutput(stack, 'ArtifactBucket', { value: artifactBucket.bucketName });
+  new CfnOutput(stack, 'DeployRole', { value: deployRole.roleArn });
+  new CfnOutput(stack, 'ExecutionRole', { value: executionRole.roleArn });
+  return stack;
+}

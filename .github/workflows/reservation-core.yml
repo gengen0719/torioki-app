@@ -85,7 +85,7 @@ jobs:
           npm ci --prefix infrastructure
           npm ci --prefix front
           npm run bundle --prefix backend
-          npm run synth --prefix infrastructure
+          npm run synth --prefix infrastructure -- ToriokiStaging
           object_key="torioki/staging/$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
           zip -j backend/dist/api.zip backend/dist/handler.cjs
           aws s3 cp backend/dist/api.zip "s3://$TORIOKI_ARTIFACT_BUCKET/$object_key"
