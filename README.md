@@ -36,6 +36,10 @@ bash infrastructure/scripts/setup-staging.sh
 
 ### 3. マージして動作確認する
 
+画面と API は同じ CloudFront URL を使います。CloudFront は画面を非公開 S3 から配信し、`/api/v1/*` を IAM 認証付きの Lambda Function URL に転送します。
+
+旧 API Gateway 構成から切り替える場合は、手順 1 と同じ設定で先に Foundation を更新します。初回作成に失敗して `ToriokiStaging` が `ROLLBACK_COMPLETE` の場合は、残存リソースを確認してから失敗したスタックを削除し、次のデプロイで再作成します。
+
 1. PR の `Reservation core` の検証が通ったら `main` にマージします。
 2. GitHub Actions の対象コミットで `deploy-staging` の成功を確認します。このジョブが `ToriokiStaging` を更新し、画面配信用 S3 バケットにフロントエンドを配置します。
 3. `ToriokiStaging` の CloudFormation 出力 `FrontendOrigin` を LIFF の Endpoint URL に設定します。

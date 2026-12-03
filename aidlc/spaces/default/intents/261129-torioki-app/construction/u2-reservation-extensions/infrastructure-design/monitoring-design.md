@@ -2,7 +2,7 @@
 
 | 指標 | 取得方法 |
 | --- | --- |
-| HTTP 500 | CloudWatchでAPIアクセスログを集計 |
+| HTTP 500 | CloudFrontの標準5xxErrorRateとLambdaの構造化ログを照合 |
 | p50・p95 | フォロー一覧・招待・申込更新のステージング計測 |
 | DynamoDB競合 | 業務エラーと依存サービス障害を分けて集計 |
 

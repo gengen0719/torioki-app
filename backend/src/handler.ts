@@ -1,4 +1,4 @@
-import type { APIGatewayProxyHandlerV2 } from 'aws-lambda';
+import type { LambdaFunctionURLHandler } from 'aws-lambda';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { SSMClient, GetParameterCommand } from '@aws-sdk/client-ssm';
@@ -25,14 +25,16 @@ async function loadApi() {
 
 let api: ReturnType<typeof loadApi> | undefined;
 
-export const handler: APIGatewayProxyHandlerV2 = async event => {
+export const handler: LambdaFunctionURLHandler = async event => {
   try {
     api ??= loadApi();
+    const viewerHost = event.headers['x-torioki-viewer-host'];
     return await (await api)({
       method: event.requestContext.http.method,
       path: event.rawPath,
       query: event.rawQueryString,
-      authorization: event.headers.authorization,
+      authorization: event.headers['x-torioki-authorization'],
+      shareOrigin: viewerHost && /^[a-z0-9.-]+$/i.test(viewerHost) ? 'https://' + viewerHost : undefined,
       body: event.isBase64Encoded && event.body ? Buffer.from(event.body, 'base64').toString() : event.body,
       requestId: event.requestContext.requestId,
     });

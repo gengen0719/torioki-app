@@ -33,13 +33,21 @@ export const errors: Record<string, string> = {
 export function reservationApi(origin: string) {
   let token: string | undefined;
   async function request<T>(path: string, method = 'GET', body?: unknown) {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (payload !== undefined) headers['Content-Type'] = 'application/json';
+    // CloudFront needs the viewer's payload hash when signing for Lambda Function URL.
+    if (payload !== undefined || method === 'PUT' || method === 'POST') {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payload ?? ''));
+      headers['x-amz-content-sha256'] = Array.from(new Uint8Array(digest), byte =>
+        byte.toString(16).padStart(2, '0'),
+      ).join('');
+    }
     const response = await fetch(new URL('/api/v1' + path, origin), {
       method,
-      headers: {
-        ...(token ? { Authorization: 'Bearer ' + token } : {}),
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers,
+      body: payload,
     });
     if (!response.ok) {
       const error = await response.json().catch(() => null);
