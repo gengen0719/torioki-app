@@ -13,6 +13,7 @@ interface Request {
   authorization?: string;
   body?: string;
   requestId?: string;
+  shareOrigin?: string;
 }
 
 interface Dependencies {
@@ -50,14 +51,7 @@ const notFound = () => new ApiError(404, 'NOT_FOUND', 'Resource not found');
 const forbidden = () => new ApiError(403, 'FORBIDDEN', 'Band management access is required');
 const unauthorized = () => new ApiError(401, 'UNAUTHORIZED', 'A valid session is required');
 
-export function createApi({ store, sessions, verifyLine, now, log, shareOrigin }: Dependencies) {
-  const eventFields = (event: LiveEvent) => ({
-    ...publicFields(event),
-    ...(shareOrigin && event.publicationState === 'published'
-      ? { shareUrl: new URL('/events/' + event.eventId, shareOrigin).href }
-      : {}),
-  });
-
+export function createApi({ store, sessions, verifyLine, now, log, shareOrigin: configuredShareOrigin }: Dependencies) {
   async function requireMembership(actor: string, bandId: string) {
     if (!await store.getBandMembership(actor, bandId)) throw forbidden();
   }
@@ -69,6 +63,13 @@ export function createApi({ store, sessions, verifyLine, now, log, shareOrigin }
   }
 
   return async function handle(request: Request) {
+    const shareOrigin = configuredShareOrigin || request.shareOrigin;
+    const eventFields = (event: LiveEvent) => ({
+      ...publicFields(event),
+      ...(shareOrigin && event.publicationState === 'published'
+        ? { shareUrl: new URL('/events/' + event.eventId, shareOrigin).href }
+        : {}),
+    });
     let operation = 'unmatched';
 
     try {

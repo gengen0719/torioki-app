@@ -4,10 +4,10 @@
 
 | 項目 | 構成 |
 | --- | --- |
-| 実行環境 | 東京の既存CDKスタック、API GatewayとLambdaを共用 |
+| 実行環境 | 東京の既存CDKスタック、CloudFrontとLambda Function URLを共用 |
 | ストレージ | 既存DynamoDBテーブルと専用実行ロールを共用 |
 | 復旧 | ステージングではバックアップを構成せず、必要時は検証データを再作成 |
-| 配信 | 画面はHTTPSで配信し、ステージングLIFFのURLとAPIの許可オリジンに登録 |
+| 配信 | CloudFrontのHTTPS URLをステージングLIFFに登録し、画面は同一オリジンのAPIを呼び出す |
 
 ## Infrastructure Services
 

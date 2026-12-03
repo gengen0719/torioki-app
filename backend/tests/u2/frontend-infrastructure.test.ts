@@ -10,9 +10,25 @@ describe('ステージングのLIFF配信', () => {
     PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true },
   }));
   it('専用CloudFrontから配信する', () => expect(resource('AWS::CloudFront::Distribution')).toBeDefined());
-  it('ブラウザーの許可オリジンと一覧継続ヘッダーを構成する', () => expect(resource('AWS::ApiGatewayV2::Api')).toMatchObject({
-    CorsConfiguration: { AllowMethods: expect.arrayContaining(['PUT', 'DELETE']), ExposeHeaders: ['x-next-cursor'] },
-  }));
+  it('CloudFrontからだけIAM認証付きの関数URLへアクセスさせる', () => {
+    expect(resource('AWS::Lambda::Url')).toMatchObject({ AuthType: 'AWS_IAM' });
+    expect(resources.filter(item => item.Type === 'AWS::Lambda::Permission').map(item => item.Properties))
+      .toEqual(expect.arrayContaining(['lambda:InvokeFunctionUrl', 'lambda:InvokeFunction'].map(Action =>
+        expect.objectContaining({ Action, Principal: 'cloudfront.amazonaws.com', SourceArn: expect.anything() }),
+      )));
+    expect(resources.some(item => item.Type.startsWith('AWS::ApiGateway'))).toBe(false);
+  });
+  it('APIをキャッシュせず、SPA書き換えと分離する', () => {
+    expect(resource('AWS::CloudFront::Distribution')).toMatchObject({
+      DistributionConfig: {
+        CacheBehaviors: [expect.objectContaining({
+          PathPattern: '/api/v1/*',
+          CachePolicyId: '4135ea2d-6df8-44a3-9df3-4b5a84be39ad',
+          AllowedMethods: expect.arrayContaining(['PUT', 'DELETE']),
+        })],
+      },
+    });
+  });
   it('画面URLとバケットをデプロイに渡す', () => expect(template.Outputs).toMatchObject({
     FrontendOrigin: expect.anything(), FrontendBucket: expect.anything(),
   }));

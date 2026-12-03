@@ -129,9 +129,16 @@ export function createFoundationStack(app: App, props: FoundationProps) {
         actions: ['iam:PassRole'], resources: [runtimeRoleArn],
         conditions: { StringEquals: { 'iam:PassedToService': 'lambda.amazonaws.com' } },
       }),
+      // Existing staging stacks need these permissions during migration and rollback.
       new iam.PolicyStatement({
         actions: ['apigateway:GET', 'apigateway:POST', 'apigateway:PATCH', 'apigateway:PUT', 'apigateway:DELETE'],
         resources: ['/apis', '/apis/*', '/tags/*'].map(path => 'arn:aws:apigateway:' + stageRegion + '::' + path),
+      }),
+      new iam.PolicyStatement({
+        actions: ['cloudfront:CreateFunction', 'cloudfront:DescribeFunction', 'cloudfront:GetFunction',
+          'cloudfront:UpdateFunction', 'cloudfront:PublishFunction', 'cloudfront:DeleteFunction',
+          'cloudfront:TagResource', 'cloudfront:UntagResource', 'cloudfront:ListTagsForResource'],
+        resources: [stack.formatArn({ service: 'cloudfront', region: '', resource: 'function', resourceName: 'ToriokiStaging*' })],
       }),
       new iam.PolicyStatement({
         actions: ['cloudfront:CreateDistribution', 'cloudfront:CreateDistributionWithTags',

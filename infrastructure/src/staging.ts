@@ -1,7 +1,7 @@
-import { App, BootstraplessSynthesizer, CfnOutput, CfnParameter, Duration, Stack, aws_apigatewayv2 as api, aws_dynamodb as dynamo, aws_iam as iam, aws_lambda as lambda, aws_logs as logs, aws_s3 as s3 } from 'aws-cdk-lib';
+import { App, BootstraplessSynthesizer, CfnOutput, CfnParameter, Duration, Stack, aws_dynamodb as dynamo, aws_iam as iam, aws_lambda as lambda, aws_logs as logs, aws_s3 as s3 } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
-import { Distribution, ViewerProtocolPolicy } from 'aws-cdk-lib/aws-cloudfront';
-import { S3BucketOrigin } from 'aws-cdk-lib/aws-cloudfront-origins';
+import { AllowedMethods, CachePolicy, Distribution, Function as EdgeFunction, FunctionCode, FunctionEventType, OriginRequestPolicy, ViewerProtocolPolicy } from 'aws-cdk-lib/aws-cloudfront';
+import { FunctionUrlOrigin, S3BucketOrigin } from 'aws-cdk-lib/aws-cloudfront-origins';
 
 export const stageRegion = 'ap-northeast-1';
 export const stackName = 'ToriokiStaging';
@@ -34,18 +34,6 @@ export function createStagingStack(app: App, props: StageProps) {
     encryption: s3.BucketEncryption.S3_MANAGED,
     enforceSSL: true,
   });
-  const frontend = new Distribution(stack, 'FrontendDistribution', {
-    defaultRootObject: 'index.html',
-    defaultBehavior: {
-      origin: S3BucketOrigin.withOriginAccessControl(frontendBucket),
-      viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-    },
-    errorResponses: [403, 404].map(httpStatus => ({
-      httpStatus, responseHttpStatus: 200, responsePagePath: '/index.html', ttl: Duration.seconds(0),
-    })),
-  });
-  const frontendOrigin = 'https://' + frontend.distributionDomainName;
-
   const table = new dynamo.Table(stack, 'Data', {
     tableName: 'torioki-staging-data',
     partitionKey: { name: 'pk', type: dynamo.AttributeType.STRING },
@@ -57,10 +45,6 @@ export function createStagingStack(app: App, props: StageProps) {
   const appLog = new logs.LogGroup(stack, 'AppLogs', {
     logGroupName: '/aws/lambda/torioki-staging-api', retention: logs.RetentionDays.ONE_WEEK,
   });
-  const accessLog = new logs.LogGroup(stack, 'AccessLogs', {
-    logGroupName: '/aws/apigateway/torioki-staging', retention: logs.RetentionDays.ONE_WEEK,
-  });
-
   const apiRole = new iam.Role(stack, 'ApiRuntimeRole', {
     roleName: 'torioki-staging-api-runtime',
     assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
@@ -79,7 +63,7 @@ export function createStagingStack(app: App, props: StageProps) {
       TABLE_NAME: table.tableName,
       LINE_CHANNEL_ID: props.channelId,
       SESSION_KEY_PARAMETER: sessionParameter,
-      SHARE_ORIGIN: origin?.origin ?? frontendOrigin,
+      SHARE_ORIGIN: origin?.origin ?? '',
     },
   });
 
@@ -94,38 +78,55 @@ export function createStagingStack(app: App, props: StageProps) {
     resources: [stack.formatArn({ service: 'ssm', resource: 'parameter', resourceName: sessionParameter.slice(1) })],
   }));
 
-  const http = new api.HttpApi(stack, 'Https', {
-    apiName: 'torioki-staging',
-    createDefaultStage: false,
-    corsPreflight: {
-      allowOrigins: origin ? [frontendOrigin, origin.origin] : [frontendOrigin],
-      allowHeaders: ['authorization', 'content-type'],
-      exposeHeaders: ['x-next-cursor'],
-      allowMethods: [api.CorsHttpMethod.GET, api.CorsHttpMethod.POST, api.CorsHttpMethod.PATCH, api.CorsHttpMethod.PUT, api.CorsHttpMethod.DELETE],
+  const functionUrl = fn.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.AWS_IAM });
+  const spaRewrite = new EdgeFunction(stack, 'SpaRewrite', {
+    functionName: 'ToriokiStagingSpaRewrite',
+    code: FunctionCode.fromInline(String.raw`
+function handler(event) {
+  var request = event.request;
+  if (/^\/(events|invitations)(\/|$)/.test(request.uri)) request.uri = '/index.html';
+  return request;
+}
+`),
+  });
+  const apiHeaders = new EdgeFunction(stack, 'ApiHeaders', {
+    functionName: 'ToriokiStagingApiHeaders',
+    code: FunctionCode.fromInline(`
+function handler(event) {
+  var request = event.request;
+  var headers = request.headers;
+  // CloudFront uses Authorization to sign the Lambda origin request.
+  delete headers['x-torioki-authorization'];
+  if (headers.authorization) {
+    headers['x-torioki-authorization'] = headers.authorization;
+    delete headers.authorization;
+  }
+  headers['x-torioki-viewer-host'] = headers.host;
+  return request;
+}
+`),
+  });
+  const frontend = new Distribution(stack, 'FrontendDistribution', {
+    defaultRootObject: 'index.html',
+    defaultBehavior: {
+      origin: S3BucketOrigin.withOriginAccessControl(frontendBucket),
+      viewerProtocolPolicy: ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+      functionAssociations: [{ function: spaRewrite, eventType: FunctionEventType.VIEWER_REQUEST }],
+    },
+    additionalBehaviors: {
+      '/api/v1/*': {
+        origin: FunctionUrlOrigin.withOriginAccessControl(functionUrl),
+        viewerProtocolPolicy: ViewerProtocolPolicy.HTTPS_ONLY,
+        allowedMethods: AllowedMethods.ALLOW_ALL,
+        cachePolicy: CachePolicy.CACHING_DISABLED,
+        originRequestPolicy: OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+        functionAssociations: [{ function: apiHeaders, eventType: FunctionEventType.VIEWER_REQUEST }],
+      },
     },
   });
+  const frontendOrigin = 'https://' + frontend.distributionDomainName;
 
-  const integration = new api.CfnIntegration(stack, 'LambdaIntegration', {
-    apiId: http.apiId, integrationType: 'AWS_PROXY', integrationUri: fn.functionArn, payloadFormatVersion: '2.0',
-  });
-  const route = new api.CfnRoute(stack, 'ApiRoute', {
-    apiId: http.apiId, routeKey: 'ANY /api/v1/{proxy+}', target: 'integrations/' + integration.ref,
-  });
-  const stage = new api.CfnStage(stack, 'ApiStage', {
-    apiId: http.apiId, stageName: '$default', autoDeploy: true,
-    defaultRouteSettings: { throttlingBurstLimit: 20, throttlingRateLimit: 10 },
-    accessLogSettings: {
-      destinationArn: accessLog.logGroupArn,
-      format: '{"requestId":"$context.requestId","route":"$context.routeKey","status":$context.status,"time":"$context.requestTime"}',
-    },
-  });
-  stage.addResourceDependency(route);
-  fn.addPermission('StageInvoke', {
-    principal: new iam.ServicePrincipal('apigateway.amazonaws.com'),
-    sourceArn: http.arnForExecuteApi(),
-  });
-
-  new CfnOutput(stack, 'ApiEndpoint', { value: http.apiEndpoint });
+  new CfnOutput(stack, 'ApiEndpoint', { value: frontendOrigin });
   new CfnOutput(stack, 'FrontendOrigin', { value: frontendOrigin });
   new CfnOutput(stack, 'FrontendBucket', { value: frontendBucket.bucketName });
   new CfnOutput(stack, 'FrontendDistributionId', { value: frontend.distributionId });

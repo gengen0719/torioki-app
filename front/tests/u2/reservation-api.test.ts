@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reservationApi } from '../../src/reservation-api';
 
@@ -11,7 +12,11 @@ describe('予約画面とAPIの契約', () => {
     const api = reservationApi('https://api.test');
     await api.authenticate('line-token');
     await api.request('/me/follows');
-    expect(fetch.mock.calls[0][1]).toMatchObject({ body: '{"idToken":"line-token"}' });
+    const body = '{"idToken":"line-token"}';
+    expect(fetch.mock.calls[0][1]).toMatchObject({
+      body,
+      headers: { 'x-amz-content-sha256': createHash('sha256').update(body).digest('hex') },
+    });
     expect(fetch.mock.calls[1][1]).toMatchObject({ headers: { Authorization: 'Bearer session' } });
   });
 

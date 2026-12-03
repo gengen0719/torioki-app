@@ -4,7 +4,7 @@
 
 - `backend/src/auth.ts` と `api.ts` は `POST /api/v1/session` で LIFF の ID トークンを受け付け、LINE の検証後に有効期間1時間のアプリセッションを発行する。以降は Bearer トークンを送る。参加者IDはLINE主体から導出する。LINEのトークンとプロフィールは永続化しない。[LINEのサーバー側トークン検証](https://developers.line.biz/en/docs/liff/using-user-profile/)
 - `backend/src/events.ts`、`reservations.ts`、`store.ts` はバンド登録、公演の登録・公開、予約と一覧を実装する。公演の版を条件に、確保枚数、重複防止レコード、本人一覧のレコードを同一トランザクションで更新する。本人一覧は強い整合性で読み取る。締切と公開可否はトランザクション送信直前に再評価し、保存する公演の版・公開状態・締切日も条件に含める。
-- `infrastructure/src/staging.ts` は東京の専用 CDK スタックを定義する。API Gateway、Lambda、DynamoDB、7日保持の CloudWatch Logs を使用する。DynamoDB のバックアップ、PITR、TTL は設定しない。GitHub Actions はリポジトリの staging 環境から専用デプロイロールを使い、CloudFormation 実行ロールを明示して反映する。
+- `infrastructure/src/staging.ts` は東京の専用 CDK スタックを定義する。CloudFront、IAM認証付きLambda Function URL、DynamoDB、7日保持の Lambda の CloudWatch Logs を使用する。DynamoDB のバックアップ、PITR、TTL は設定しない。GitHub Actions はリポジトリの staging 環境から専用デプロイロールを使い、CloudFormation 実行ロールを明示して反映する。
 
 ## ローカル検証
 

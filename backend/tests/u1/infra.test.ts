@@ -23,14 +23,9 @@ describe('Tokyo staging stack', () => {
   it('sets the intended Lambda memory and timeout', () => {
     expect(find('AWS::Lambda::Function')).toMatchObject({ MemorySize: 256, Timeout: 10, Runtime: 'nodejs22.x' });
   });
-  it('logs fields from an allowlist and never a raw path, header, or body', () => {
-    expect(find('AWS::ApiGatewayV2::Stage').AccessLogSettings.Format).toBe(
-      '{"requestId":"$context.requestId","route":"$context.routeKey","status":$context.status,"time":"$context.requestTime"}',
-    );
-  });
-  it('creates a separate log group for each component with bounded retention', () => {
+  it('retains Lambda logs for seven days without a separate API access log', () => {
     expect(resources.filter(resource => resource.Type === 'AWS::Logs::LogGroup')
-      .map(resource => resource.Properties.RetentionInDays)).toEqual([7, 7]);
+      .map(resource => resource.Properties.RetentionInDays)).toEqual([7]);
   });
   it('has no dependency on the default CDK bootstrap roles', () => {
     expect(JSON.stringify(template)).not.toContain('hnb659fds');

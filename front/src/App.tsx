@@ -15,7 +15,7 @@ let startup: Promise<void> | undefined;
 type Invitation = { invitationId: string; expiresAt: number };
 
 async function signIn() {
-  if (!liffId || !origin) throw new Error('ステージングの接続設定が必要です。');
+  if (!liffId) throw new Error('ステージングの接続設定が必要です。');
   await liff.init({ liffId });
   if (!liff.isLoggedIn()) {
     liff.login({ redirectUri: location.href });

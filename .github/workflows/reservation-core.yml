@@ -75,12 +75,16 @@ jobs:
         with:
           aws-region: ap-northeast-1
           role-to-assume: ${{ vars.TORIOKI_DEPLOY_ROLE }}
-          allowed-account-ids: ${{ vars.TORIOKI_AWS_ACCOUNT }}
       - if: steps.check-main.outputs.current == 'true'
         shell: bash
         run: |
           : "${TORIOKI_AWS_ACCOUNT:?}" "${TORIOKI_LINE_CHANNEL_ID:?}" "${TORIOKI_ARTIFACT_BUCKET:?}" "${TORIOKI_EXECUTION_ROLE:?}"
           : "${VITE_TORIOKI_LIFF_ID:?}"
+          actual_account=$(aws sts get-caller-identity --query Account --output text)
+          if [[ "$actual_account" != "$TORIOKI_AWS_ACCOUNT" ]]; then
+            echo "::error::AWS credentials are for account $actual_account, expected $TORIOKI_AWS_ACCOUNT."
+            exit 1
+          fi
           npm ci --prefix backend
           npm ci --prefix infrastructure
           npm ci --prefix front
@@ -89,23 +93,32 @@ jobs:
           object_key="torioki/staging/$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
           zip -j backend/dist/api.zip backend/dist/handler.cjs
           aws s3 cp backend/dist/api.zip "s3://$TORIOKI_ARTIFACT_BUCKET/$object_key"
-          aws cloudformation deploy --stack-name ToriokiStaging \
+          if ! aws cloudformation deploy --stack-name ToriokiStaging \
             --template-file infrastructure/cdk.out/ToriokiStaging.template.json \
             --capabilities CAPABILITY_NAMED_IAM --role-arn "$TORIOKI_EXECUTION_ROLE" \
             --parameter-overrides "ArtifactBucket=$TORIOKI_ARTIFACT_BUCKET" "ArtifactKey=$object_key" \
-            --no-fail-on-empty-changeset
-          endpoint=$(aws cloudformation describe-stacks --stack-name ToriokiStaging \
-            --query "Stacks[0].Outputs[?OutputKey=='ApiEndpoint'].OutputValue | [0]" --output text)
-          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$endpoint/api/v1/bands")
-          test "$status" = 401
+            --no-fail-on-empty-changeset; then
+            aws cloudformation describe-stack-events --stack-name ToriokiStaging \
+              --query "StackEvents[?ends_with(ResourceStatus, '_FAILED')].[Timestamp,LogicalResourceId,ResourceStatusReason] | [:15]" \
+              --output table || true
+            exit 1
+          fi
           output() {
             aws cloudformation describe-stacks --stack-name ToriokiStaging \
               --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue | [0]" --output text
           }
           frontend_origin=$(output FrontendOrigin)
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$frontend_origin/api/v1/bands")
+          test "$status" = 401
+          payload='{}'
+          payload_hash=$(printf '%s' "$payload" | sha256sum | cut -d' ' -f1)
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --header 'content-type: application/json' --header "x-amz-content-sha256: $payload_hash" \
+            --data-binary "$payload" "$frontend_origin/api/v1/session")
+          test "$status" = 400
           frontend_bucket=$(output FrontendBucket)
           distribution=$(output FrontendDistributionId)
-          VITE_TORIOKI_API_ORIGIN="$endpoint" npm run build --prefix front
+          npm run build --prefix front
           aws s3 sync front/dist/assets "s3://$frontend_bucket/assets" --cache-control 'public,max-age=31536000,immutable'
           aws s3 sync front/dist "s3://$frontend_bucket" --exclude 'assets/*' --exclude 'index.html' --cache-control 'no-cache'
           aws s3 cp front/dist/index.html "s3://$frontend_bucket/index.html" --cache-control 'no-cache'
