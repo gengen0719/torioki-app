@@ -1,27 +1,50 @@
-import { GetCommand, QueryCommand, TransactWriteCommand, UpdateCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, GetCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { ConditionalCheckFailedException, TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import { deadlineAt, type LiveEvent } from './events.js';
 import type { Reservation, ReservationStore } from './reservations.js';
+import type { Invitation } from './extensions.js';
 
 export type Band = { bandId: string; displayName: string };
 
 export interface Store extends ReservationStore {
-  resolveParticipant(participantId: string): Promise<void>;
+  resolveParticipant(participantId: string, lineUserId: string): Promise<void>;
   createBand(participantId: string, band: Band): Promise<void>;
   getBandMembership(participantId: string, bandId: string): Promise<boolean>;
   listBands(participantId: string): Promise<Band[]>;
+  getBand(bandId: string): Promise<Band | undefined>;
   createEvent(participantId: string, event: LiveEvent): Promise<boolean>;
   listEvents(bandId: string): Promise<LiveEvent[]>;
   updateEvent(participantId: string, event: LiveEvent): Promise<boolean>;
   listMyReservations(participantId: string): Promise<Reservation[]>;
   getMyReservation(participantId: string, reservationId: string): Promise<Reservation | undefined>;
   listEventReservations(eventId: string): Promise<Reservation[]>;
+  listFollows(id: string): Promise<Band[]>;
+  follow(id: string, bandId: string): Promise<boolean>;
+  unfollow(id: string, bandId: string): Promise<void>;
+  getInvitation(id: string): Promise<Invitation | undefined>;
+  listActiveInvitations(bandId: string, now: number): Promise<Pick<Invitation, 'invitationId' | 'expiresAt'>[]>;
+  createInvitation(actor: string, invitation: Invitation): Promise<boolean>;
+  updateInvitation(invitation: Invitation, actor: string, now: number, accept: boolean): Promise<boolean>;
+  findEventReservation(eventId: string, reservationId: string): Promise<{ value: Reservation; participantId?: string } | undefined>;
+  changeReservation(input: ReservationChange): Promise<boolean>;
 }
+
+type ReservationChange = {
+  event: LiveEvent;
+  before: Reservation;
+  after: Reservation;
+  participantId: string;
+  operator?: string;
+  now: number;
+};
 
 const participant = (id: string) => 'PARTICIPANT#' + id;
 const band = (id: string) => 'BAND#' + id;
 const event = (id: string) => 'EVENT#' + id;
 const booking = (id: string) => 'RESERVATION#' + id;
+const follow = (id: string) => 'FOLLOW#' + id;
+const invite = (id: string) => 'INVITATION#' + id;
+const history = (id: string) => 'HISTORY#' + id;
 
 export function createDynamoStore(client: DynamoDBDocumentClient, table: string): Store {
   async function get<T>(pk: string, sk: string): Promise<T | undefined> {
@@ -29,8 +52,8 @@ export function createDynamoStore(client: DynamoDBDocumentClient, table: string)
     return result.Item?.data as T | undefined;
   }
 
-  async function list<T>(pk: string, prefix: string): Promise<T[]> {
-    const records: T[] = [];
+  async function listEntries<T>(pk: string, prefix: string): Promise<Array<{ sk: string; data: T }>> {
+    const records: Array<{ sk: string; data: T }> = [];
     let cursor: Record<string, unknown> | undefined;
     do {
       const result = await client.send(new QueryCommand({
@@ -38,10 +61,28 @@ export function createDynamoStore(client: DynamoDBDocumentClient, table: string)
         KeyConditionExpression: 'pk = :pk AND begins_with(sk, :sk)',
         ExpressionAttributeValues: { ':pk': pk, ':sk': prefix },
       }));
-      records.push(...(result.Items ?? []).map(item => item.data as T));
+      records.push(...(result.Items ?? []).map(item => ({ sk: item.sk as string, data: item.data as T })));
       cursor = result.LastEvaluatedKey;
     } while (cursor);
     return records;
+  }
+
+  async function list<T>(pk: string, prefix: string): Promise<T[]> {
+    return (await listEntries<T>(pk, prefix)).map(item => item.data);
+  }
+
+  const reservationCondition = '#data.reservationId = :id AND #data.#state = :active AND #data.quantity = :quantity';
+
+  function reservationWrite(pk: string, sk: string, before: Reservation, after?: Reservation) {
+    const condition = {
+      TableName: table,
+      ConditionExpression: reservationCondition,
+      ExpressionAttributeNames: { '#data': 'data', '#state': 'state' },
+      ExpressionAttributeValues: { ':id': before.reservationId, ':active': 'active', ':quantity': before.quantity },
+    };
+    return after
+      ? { Put: { ...condition, Item: { pk, sk, data: after } } }
+      : { Delete: { ...condition, Key: { pk, sk } } };
   }
 
   function put(pk: string, sk: string, data: unknown) {
@@ -68,11 +109,12 @@ export function createDynamoStore(client: DynamoDBDocumentClient, table: string)
   }
 
   return {
-    async resolveParticipant(participantId) {
+    async resolveParticipant(participantId, lineUserId) {
       await client.send(new UpdateCommand({
         TableName: table, Key: { pk: participant(participantId), sk: 'PROFILE' },
-        UpdateExpression: 'SET #data = if_not_exists(#data, :profile)', ExpressionAttributeNames: { '#data': 'data' },
-        ExpressionAttributeValues: { ':profile': { participantId } },
+        UpdateExpression: 'SET #data = if_not_exists(#data, :profile), lineUserId = :lineUserId',
+        ExpressionAttributeNames: { '#data': 'data' },
+        ExpressionAttributeValues: { ':profile': { participantId }, ':lineUserId': lineUserId },
       }));
     },
     async createBand(participantId, value) {
@@ -84,6 +126,7 @@ export function createDynamoStore(client: DynamoDBDocumentClient, table: string)
       return Boolean(await get<Band>(participant(participantId), band(bandId)));
     },
     listBands: id => list<Band>(participant(id), 'BAND#'),
+    getBand: id => get<Band>(band(id), 'DETAIL'),
     getEvent: id => get<LiveEvent>(event(id), 'DETAIL'),
     listEvents: async id => {
       const eventIds = await list<string>(band(id), 'EVENT#');
@@ -125,6 +168,101 @@ export function createDynamoStore(client: DynamoDBDocumentClient, table: string)
     ]),
     listMyReservations: id => list<Reservation>(participant(id), 'RESERVATION#'),
     getMyReservation: (id, reservationId) => get<Reservation>(participant(id), booking(reservationId)),
-    listEventReservations: id => list<Reservation>(event(id), 'RESERVATION#'),
+    async listEventReservations(id) {
+      const partition = event(id);
+      const active = await list<Reservation>(partition, 'RESERVATION#');
+      const cancelled = await list<Reservation>(partition, 'HISTORY#');
+      return [...new Map([...active, ...cancelled].map(value => [value.reservationId, value])).values()];
+    },
+    listFollows: id => list<Band>(participant(id), 'FOLLOW#'),
+    async follow(id, bandId) {
+      const value = await get<Band>(band(bandId), 'DETAIL');
+      if (!value) return false;
+      await client.send(new UpdateCommand({
+        TableName: table, Key: { pk: participant(id), sk: follow(bandId) },
+        UpdateExpression: 'SET #data = :value',
+        ExpressionAttributeNames: { '#data': 'data' },
+        ExpressionAttributeValues: { ':value': value },
+      }));
+      return true;
+    },
+    async unfollow(id, bandId) {
+      await client.send(new DeleteCommand({ TableName: table, Key: { pk: participant(id), sk: follow(bandId) } }));
+    },
+    getInvitation: id => get<Invitation>(invite(id), 'DETAIL'),
+    async listActiveInvitations(bandId, now) {
+      const invitations: Pick<Invitation, 'invitationId' | 'expiresAt'>[] = [];
+      let cursor: Record<string, unknown> | undefined;
+      // Existing invitation records are keyed by invitation ID, with no band index.
+      do {
+        const result = await client.send(new ScanCommand({
+          TableName: table, ConsistentRead: true, ExclusiveStartKey: cursor,
+          FilterExpression: 'begins_with(pk, :prefix) AND sk = :detail AND #data.bandId = :band AND #data.#state = :open AND #data.expiresAt > :now',
+          ProjectionExpression: '#data.invitationId, #data.expiresAt',
+          ExpressionAttributeNames: { '#data': 'data', '#state': 'state' },
+          ExpressionAttributeValues: { ':prefix': 'INVITATION#', ':detail': 'DETAIL', ':band': bandId, ':open': 'open', ':now': now },
+        }));
+        for (const item of result.Items ?? []) {
+          const { invitationId, expiresAt } = item.data;
+          invitations.push({ invitationId, expiresAt });
+        }
+        cursor = result.LastEvaluatedKey;
+      } while (cursor);
+      return invitations.sort((left, right) => left.expiresAt - right.expiresAt || left.invitationId.localeCompare(right.invitationId));
+    },
+    createInvitation: (actor, invitation) => transact([
+      membershipCheck(actor, invitation.bandId),
+      put(invite(invitation.invitationId), 'DETAIL', invitation),
+    ]),
+    async updateInvitation(invitation, actor, now, accept) {
+      const value = accept ? await get<Band>(band(invitation.bandId), 'DETAIL') : undefined;
+      if (accept && !value) return false;
+      return transact([
+        { Put: {
+          TableName: table, Item: {
+            pk: invite(invitation.invitationId), sk: 'DETAIL',
+            data: { ...invitation, state: accept ? 'accepted' : 'revoked' },
+          },
+          ConditionExpression: '#data.#state = :open AND #data.expiresAt > :now AND #data.tokenDigest = :digest',
+          ExpressionAttributeNames: { '#data': 'data', '#state': 'state' },
+          ExpressionAttributeValues: { ':open': 'open', ':now': now, ':digest': invitation.tokenDigest },
+        } },
+        value ? { Update: {
+          TableName: table, Key: { pk: participant(actor), sk: band(invitation.bandId) },
+          UpdateExpression: 'SET #data = if_not_exists(#data, :band)',
+          ExpressionAttributeNames: { '#data': 'data' },
+          ExpressionAttributeValues: { ':band': value },
+        } } : membershipCheck(actor, invitation.bandId),
+      ]);
+    },
+    async findEventReservation(eventId, reservationId) {
+      const partition = event(eventId);
+      const active = (await listEntries<Reservation>(partition, 'RESERVATION#'))
+        .find(entry => entry.data.reservationId === reservationId);
+      if (active) return { value: active.data, participantId: active.sk.slice('RESERVATION#'.length) };
+      const cancelled = await get<Reservation>(partition, history(reservationId));
+      return cancelled && { value: cancelled };
+    },
+    changeReservation({ event: current, before, after, participantId, operator, now }) {
+      const pk = event(current.eventId);
+      const cancelled = after.state === 'cancelled';
+      const booked = current.booked - before.quantity + (cancelled ? 0 : after.quantity);
+      return transact([
+        ...(operator ? [membershipCheck(operator, current.bandId)] : []),
+        { Put: {
+          TableName: table,
+          Item: { pk, sk: 'DETAIL', data: { ...current, booked, revision: current.revision + 1 } },
+          ConditionExpression: '#data.revision = :revision' + (operator ? '' : ' AND :now < :deadline'),
+          ExpressionAttributeNames: { '#data': 'data' },
+          ExpressionAttributeValues: {
+            ':revision': current.revision,
+            ...(operator ? {} : { ':now': now, ':deadline': deadlineAt(current.reservationDeadlineDate) }),
+          },
+        } },
+        reservationWrite(pk, booking(participantId), before, cancelled ? undefined : after),
+        reservationWrite(participant(participantId), booking(before.reservationId), before, after),
+        ...(cancelled ? [put(pk, history(after.reservationId), after)] : []),
+      ]);
+    },
   };
 }

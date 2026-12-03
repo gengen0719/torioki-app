@@ -37,7 +37,7 @@ describe.skipIf(!process.env.DYNAMODB_LOCAL_ENDPOINT)('DynamoDB reservation tran
       eventAt: '2027-03-21T03:00:00Z', reservationDeadlineDate: '2027-03-20',
       revision: 1, booked: 0, capacity, publicationState: 'published',
     };
-    await store.resolveParticipant(owner);
+    await store.resolveParticipant(owner, 'line-' + owner);
     await store.createBand(owner, { bandId: event.bandId, displayName: 'Band' });
     expect(await store.getBandMembership(owner, event.bandId)).toBe(true);
     expect(await store.listBands(owner)).toHaveLength(1);

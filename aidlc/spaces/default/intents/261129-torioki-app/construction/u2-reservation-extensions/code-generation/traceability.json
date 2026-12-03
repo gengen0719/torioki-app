@@ -1,0 +1,134 @@
+{
+  "stage": "code-generation",
+  "unit": "u2-reservation-extensions",
+  "upstream_ids": [
+    "AC1.1.1",
+    "AC1.1.2",
+    "AC1.2.1",
+    "AC1.2.2",
+    "AC1.4.1",
+    "AC1.4.2",
+    "AC2.2.1",
+    "AC2.2.2",
+    "AC2.4.1",
+    "AC2.4.2",
+    "NFR4.1",
+    "NFR1.1",
+    "NFR3.1",
+    "NFR2.1",
+    "NFR2.2",
+    "BR1.1",
+    "BR1.2",
+    "BR2.1",
+    "BR2.2",
+    "BR3.1",
+    "BR3.2"
+  ],
+  "coverage": [
+    {
+      "id": "AC1.1.1",
+      "status": "OK",
+      "target": "front/src/App.tsx"
+    },
+    {
+      "id": "AC1.1.2",
+      "status": "OK",
+      "target": "front/src/App.tsx"
+    },
+    {
+      "id": "AC1.2.1",
+      "status": "OK",
+      "target": "front/src/App.tsx"
+    },
+    {
+      "id": "AC1.2.2",
+      "status": "OK",
+      "target": "front/src/App.tsx"
+    },
+    {
+      "id": "AC1.4.1",
+      "status": "OK",
+      "target": "front/src/App.tsx"
+    },
+    {
+      "id": "AC1.4.2",
+      "status": "OK",
+      "target": "backend/tests/u2/transactions.integration.test.ts"
+    },
+    {
+      "id": "AC2.2.1",
+      "status": "OK",
+      "target": "backend/tests/u2/transactions.integration.test.ts"
+    },
+    {
+      "id": "AC2.2.2",
+      "status": "OK",
+      "target": "backend/tests/u2/transactions.integration.test.ts"
+    },
+    {
+      "id": "AC2.4.1",
+      "status": "OK",
+      "target": "backend/tests/u2/transactions.integration.test.ts"
+    },
+    {
+      "id": "AC2.4.2",
+      "status": "OK",
+      "target": "backend/tests/u2/transactions.integration.test.ts"
+    },
+    {
+      "id": "NFR4.1",
+      "status": "Deferred",
+      "target": "ステージングでデプロイ後に操作別の応答時間を測定"
+    },
+    {
+      "id": "NFR1.1",
+      "status": "OK",
+      "target": "backend/src/api.ts"
+    },
+    {
+      "id": "NFR3.1",
+      "status": "OK",
+      "target": "backend/src/store.ts"
+    },
+    {
+      "id": "NFR2.1",
+      "status": "OK",
+      "target": "backend/tests/u2/transactions.integration.test.ts"
+    },
+    {
+      "id": "NFR2.2",
+      "status": "OK",
+      "target": "backend/tests/u2/transactions.integration.test.ts"
+    },
+    {
+      "id": "BR1.1",
+      "status": "OK",
+      "target": "backend/src/extensions.ts"
+    },
+    {
+      "id": "BR1.2",
+      "status": "OK",
+      "target": "backend/src/extensions.ts"
+    },
+    {
+      "id": "BR2.1",
+      "status": "OK",
+      "target": "backend/src/extensions.ts"
+    },
+    {
+      "id": "BR2.2",
+      "status": "OK",
+      "target": "backend/src/extensions.ts"
+    },
+    {
+      "id": "BR3.1",
+      "status": "OK",
+      "target": "backend/tests/u2/transactions.integration.test.ts"
+    },
+    {
+      "id": "BR3.2",
+      "status": "OK",
+      "target": "backend/tests/u2/transactions.integration.test.ts"
+    }
+  ]
+}

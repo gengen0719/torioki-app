@@ -20,6 +20,10 @@ npm run synth --prefix infrastructure -- --quiet
 
 DynamoDB Local を起動し、`DYNAMODB_LOCAL_ENDPOINT` を設定して単体・統合テストを実行した。33件が成功し、バックエンドの行カバレッジは84.11%。DynamoDB Local の接続設定を渡して `npm run coverage --prefix backend` で同じ基準を検証できる。Lambdaバンドル、両パッケージの型チェック、CDK synthも成功した。CDKはS3のオブジェクトバージョン未指定を通知する。ワークフローはデプロイごとに異なるアーティファクトキーを指定する。
 
+## 将来のLINE通知に備えたユーザーID保存
+
+LINEで検証したユーザー識別子（`sub`）を、将来の個別通知の宛先として参加者レコードの `lineUserId` に保存する。LINE表示名とトークンは保存せず、宛先IDはAPIレスポンスやログに含めない。予約に使用する内部参加者IDは従来と同じで、既存参加者の宛先IDは次回ログイン時に補完する。通知の送信処理は今後追加する。
+
 ## ステージング反映前の設定
 
 | 設定 | 値・権限 |

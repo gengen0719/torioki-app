@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError, applyEventPatch, eventInput, eventView, publicFields, requiredText, type LiveEvent } from './events.js';
 import { reserve } from './reservations.js';
+import { changeReservation } from './reservation-changes.js';
+import { eventPage, invitationDigest, issueInvitation } from './extensions.js';
 import type { createSessionService, createLineVerifier } from './auth.js';
 import type { Store } from './store.js';
 
 interface Request {
   method: string;
   path: string;
+  query?: string;
   authorization?: string;
   body?: string;
   requestId?: string;
@@ -31,11 +34,15 @@ function bodyOf({ body }: Request): Record<string, unknown> {
   throw new ApiError(400, 'INVALID_INPUT', 'A JSON object is required');
 }
 
-function response(statusCode: number, value: unknown) {
+function response(statusCode: number, value?: unknown, extraHeaders?: Record<string, string>): {
+  statusCode: number;
+  headers: Record<string, string>;
+  body: string;
+} {
   return {
     statusCode,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
-    body: JSON.stringify(value),
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extraHeaders },
+    body: value === undefined ? '' : JSON.stringify(value),
   };
 }
 
@@ -72,7 +79,7 @@ export function createApi({ store, sessions, verifyLine, now, log, shareOrigin }
         const subject = await verifyLine(requiredText(bodyOf(request).idToken, 8192), now());
         if (!subject) throw unauthorized();
         const session = sessions.issue(subject, now());
-        await store.resolveParticipant(session.participantId);
+        await store.resolveParticipant(session.participantId, subject);
         return response(200, { token: session.token, expiresAt: session.expiresAt });
       }
 
@@ -87,6 +94,77 @@ export function createApi({ store, sessions, verifyLine, now, log, shareOrigin }
           const band = { bandId: randomUUID(), displayName: requiredText(bodyOf(request).displayName) };
           await store.createBand(actor, band);
           return response(201, band);
+        }
+      }
+
+      if (path === '/api/v1/me/follows' && method === 'GET') {
+        operation = 'follows';
+        return response(200, await store.listFollows(actor));
+      }
+      const followRoute = /^\/api\/v1\/me\/follows\/([\w-]+)$/.exec(path);
+      if (followRoute && (method === 'PUT' || method === 'DELETE')) {
+        operation = 'follows';
+        if (method === 'DELETE') await store.unfollow(actor, followRoute[1]);
+        else if (!await store.follow(actor, followRoute[1])) throw notFound();
+        return response(204);
+      }
+      if (path === '/api/v1/events' && method === 'GET') {
+        operation = 'followed-events';
+        const query = new URLSearchParams(request.query);
+        const follows = await store.listFollows(actor);
+        const items = await Promise.all(follows.map(band => store.listEvents(band.bandId)));
+        const page = eventPage(items.flat(), query.get('limit') ?? undefined, query.get('cursor') ?? undefined);
+        return response(200, page.events.map(eventFields), page.cursor ? { 'x-next-cursor': page.cursor } : undefined);
+      }
+
+      const invitationRoute = /^\/api\/v1\/bands\/([\w-]+)\/invitations(?:\/([\w-]+))?$/.exec(path);
+      const invitationUnavailable = () => new ApiError(409, 'INVITATION_UNAVAILABLE', 'The invitation is no longer available');
+      if (invitationRoute) {
+        operation = 'manage-invitation';
+        const [, bandId, invitationId] = invitationRoute;
+        await requireMembership(actor, bandId);
+        if (!invitationId && method === 'GET') {
+          return response(200, await store.listActiveInvitations(bandId, now()));
+        }
+        if (!invitationId && method === 'POST') {
+          if (!shareOrigin) throw new Error('An invitation origin must be configured');
+          const { invitation, token } = issueInvitation(bandId, now());
+          if (!await store.createInvitation(actor, invitation)) throw forbidden();
+          const url = new URL('/invitations/' + invitation.invitationId, shareOrigin);
+          url.hash = new URLSearchParams({ token }).toString();
+          return response(201, { invitationId: invitation.invitationId, inviteUrl: url.href, expiresAt: invitation.expiresAt });
+        }
+        if (invitationId && method === 'DELETE') {
+          const invitation = await store.getInvitation(invitationId);
+          if (invitation?.bandId !== bandId) throw notFound();
+          if (invitation.state !== 'open' || !await store.updateInvitation(invitation, actor, now(), false)) {
+            await requireMembership(actor, bandId);
+            throw invitationUnavailable();
+          }
+          return response(204);
+        }
+      }
+      const acceptRoute = /^\/api\/v1\/invitations\/([\w-]+)\/accept$/.exec(path);
+      if (acceptRoute && method === 'POST') {
+        operation = 'accept-invitation';
+        const token = requiredText(bodyOf(request).token);
+        const invitation = await store.getInvitation(acceptRoute[1]);
+        if (invitation?.state !== 'open' || invitation.tokenDigest !== invitationDigest(token)) throw invitationUnavailable();
+        const band = await store.getBand(invitation.bandId);
+        if (!band || !await store.updateInvitation(invitation, actor, now(), true)) throw invitationUnavailable();
+        return response(200, band);
+      }
+
+      const managedChange = /^\/api\/v1\/bands\/([\w-]+)\/events\/([\w-]+)\/reservations\/([\w-]+)(\/cancel)?$/.exec(path);
+      if (managedChange) {
+        const [, bandId, eventId, reservationId, cancel] = managedChange;
+        const target = { actor, bandId, eventId, reservationId };
+        operation = 'manage-reservation';
+        if (cancel && method === 'POST') {
+          return response(200, await changeReservation(store, { ...target, kind: 'operator-cancel' }, now));
+        }
+        if (!cancel && method === 'PATCH') {
+          return response(200, await changeReservation(store, { ...target, kind: 'operator-amend', patch: bodyOf(request) }, now));
         }
       }
 
@@ -139,6 +217,11 @@ export function createApi({ store, sessions, verifyLine, now, log, shareOrigin }
       }
 
       const ownRoute = /^\/api\/v1\/me\/reservations(?:\/([\w-]+))?$/.exec(path);
+      const ownCancel = /^\/api\/v1\/me\/reservations\/([\w-]+)\/cancel$/.exec(path);
+      if (ownCancel && method === 'POST') {
+        operation = 'my-reservation-cancel';
+        return response(200, await changeReservation(store, { actor, reservationId: ownCancel[1], kind: 'self-cancel' }, now));
+      }
       if (ownRoute && method === 'GET') {
         operation = 'my-reservations';
         const reservationId = ownRoute[1];

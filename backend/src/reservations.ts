@@ -6,7 +6,7 @@ export type Reservation = {
   eventId: string;
   reservationName: string;
   quantity: number;
-  state: 'active';
+  state: 'active' | 'cancelled';
 };
 
 export interface ReservationStore {

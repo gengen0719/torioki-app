@@ -4,11 +4,12 @@ import { createSessionService } from '../../src/auth.js';
 import type { Store } from '../../src/store.js';
 
 const session = createSessionService(Buffer.alloc(32, 1).toString('base64url'));
-const { token } = session.issue('line', 1);
+const { token, participantId } = session.issue('line', 1);
+const resolveParticipant = vi.fn();
 const getEvent = vi.fn();
 const getBandMembership = vi.fn(async () => false);
 const api = createApi({
-  store: { getEvent, getBandMembership, resolveParticipant: vi.fn() } as unknown as Store,
+  store: { getEvent, getBandMembership, resolveParticipant } as unknown as Store,
   sessions: session,
   verifyLine: async () => 'line',
   now: () => 2,
@@ -23,6 +24,8 @@ describe('the screen API boundary', () => {
     const result = await api({ method: 'POST', path: '/api/v1/session', body: JSON.stringify({ idToken: 'id' }) });
     expect(result.statusCode).toBe(200);
     expect(session.read(JSON.parse(result.body).token, 2)).toBeDefined();
+    expect(resolveParticipant).toHaveBeenCalledWith(participantId, 'line');
+    expect(JSON.parse(result.body)).not.toHaveProperty('lineUserId');
   });
   it('rejects an operator outside the requested band', async () => {
     expect(await api({ method: 'GET', path: '/api/v1/bands/b/events/e/reservations', authorization: 'Bearer ' + token }))

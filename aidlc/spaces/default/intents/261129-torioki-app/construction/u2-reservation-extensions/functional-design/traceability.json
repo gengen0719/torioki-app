@@ -1,0 +1,68 @@
+{
+  "stage": "functional-design",
+  "unit": "u2-reservation-extensions",
+  "upstream_ids": [
+    "AC1.1.1",
+    "AC1.1.2",
+    "AC1.2.1",
+    "AC1.2.2",
+    "AC1.4.1",
+    "AC1.4.2",
+    "AC2.2.1",
+    "AC2.2.2",
+    "AC2.4.1",
+    "AC2.4.2"
+  ],
+  "coverage": [
+    {
+      "id": "AC1.1.1",
+      "status": "OK",
+      "target": "BR1.2"
+    },
+    {
+      "id": "AC1.1.2",
+      "status": "N/A",
+      "target": "U1の公開公演詳細"
+    },
+    {
+      "id": "AC1.2.1",
+      "status": "OK",
+      "target": "BR1.1"
+    },
+    {
+      "id": "AC1.2.2",
+      "status": "OK",
+      "target": "BR1.1, BR1.2"
+    },
+    {
+      "id": "AC1.4.1",
+      "status": "N/A",
+      "target": "U1の本人一覧"
+    },
+    {
+      "id": "AC1.4.2",
+      "status": "OK",
+      "target": "BR3.1, BR3.2"
+    },
+    {
+      "id": "AC2.2.1",
+      "status": "OK",
+      "target": "BR2.1, BR2.2"
+    },
+    {
+      "id": "AC2.2.2",
+      "status": "OK",
+      "target": "BR2.2"
+    },
+    {
+      "id": "AC2.4.1",
+      "status": "OK",
+      "target": "BR3.1, BR3.2"
+    },
+    {
+      "id": "AC2.4.2",
+      "status": "OK",
+      "target": "BR3.2"
+    }
+  ]
+}
