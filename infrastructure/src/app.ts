@@ -1,9 +1,16 @@
 import { App } from 'aws-cdk-lib';
+import { createFoundationStack } from './foundation.js';
 import { createStagingStack } from './staging.js';
 
 const app = new App();
+const account = process.env.TORIOKI_AWS_ACCOUNT ?? '000000000000';
+createFoundationStack(app, {
+  account,
+  repository: process.env.TORIOKI_GITHUB_REPOSITORY ?? process.env.GITHUB_REPOSITORY ?? 'gengen0719/torioki-app',
+  existingOidcProvider: process.env.TORIOKI_GITHUB_OIDC === 'existing',
+});
 createStagingStack(app, {
-  account: process.env.TORIOKI_AWS_ACCOUNT ?? '000000000000',
+  account,
   channelId: process.env.TORIOKI_LINE_CHANNEL_ID ?? '000000',
   shareOrigin: process.env.TORIOKI_SHARE_ORIGIN,
 });
