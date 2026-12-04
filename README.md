@@ -40,9 +40,29 @@ bash infrastructure/scripts/setup-staging.sh
 
 画面と API は同じ CloudFront URL を使います。CloudFront は画面を非公開 S3 から配信し、`/api/v1/*` を IAM 認証付きの Lambda Function URL に転送します。
 
-旧 API Gateway 構成から切り替える場合は、手順 1 と同じ設定で先に Foundation を更新します。初回作成に失敗して `ToriokiStaging` が `ROLLBACK_COMPLETE` の場合は、残存リソースを確認してから失敗したスタックを削除し、次のデプロイで再作成します。
+旧 API Gateway 構成から切り替える場合や、デプロイロールの権限を更新する場合は、手順 1 と同じ設定で先に Foundation を更新します。
 
 1. PR の `Reservation core` の検証が通ったら `main` にマージします。
 2. GitHub Actions の対象コミットで `deploy-staging` の成功を確認します。このジョブが `ToriokiStaging` を更新し、画面配信用 S3 バケットにフロントエンドを配置します。
 3. `ToriokiStaging` の CloudFormation 出力 `FrontendOrigin` を LIFF の Endpoint URL に設定します。
 4. LINE 実機でログインし、主催者が公演を公開した後、別アカウントで取り置きして双方の一覧に反映されることを確認します。
+
+### staging の変更セット検証に失敗した場合
+
+`AWS::EarlyValidation::ResourceExistenceCheck` が出た場合は、東京リージョンの CloudFormation で、失敗した変更セットの検証イベントを確認します。CLI では失敗した変更セットの ARN を指定します。
+
+```sh
+aws cloudformation describe-events --region ap-northeast-1 \
+  --change-set-name "$CHANGE_SET_ARN" --filters FailedEvents=true
+```
+
+初回作成のロールバック後は、保持ポリシーが設定された S3 バケットや DynamoDB テーブル、ロググループが残ることがあります。同名リソースが原因と確認できた場合は所有スタックを確認し、既存データを使う場合は CloudFormation のリソースインポートで取り込みます。`ROLLBACK_COMPLETE` のスタックから再作成する場合は、残存リソースと必要なデータを確認してから失敗したスタックを削除します。
+
+`AppLogs` の検証で `logs:DescribeIndexPolicies` が拒否された場合は、手順 1 のセットアップで Foundation を更新してから再検証します。権限エラーだけではロググループの有無は分かりません。
+
+初回デプロイで `Data666C94C7` と `Frontend23D93C55` がすでに存在し、どのスタックにも管理されていない場合は、次の手順でデータを保持して復旧できます。
+
+1. `ToriokiStaging` の状態を確認します。同名の失敗スタックが残っている場合は、管理中のリソースがないことを確認し、失敗スタックを整理してからインポートします。
+2. 現行コードから `ToriokiStaging` を synth します。生成されたテンプレートの `Resources` から `Data666C94C7` と `Frontend23D93C55` の定義だけを抜き出し、`DeletionPolicy` を保持します。Lambda のロググループも存在し、どのスタックにも管理されていない場合は `AppLogsC5DF83A6` を含めます。
+3. CloudFormation の **既存のリソースを使用（リソースのインポート）** で、抽出したテンプレートから `ToriokiStaging` を作成します。識別子はテーブルの `TableName`、バケットの `BucketName`、ロググループを含めた場合は `LogGroupName` に、各リソースの実名を指定します。変更セットで対象がインポートされることを確認してから実行します。
+4. `IMPORT_COMPLETE` 後にドリフトを確認し、GitHub Actions で `main` の **Reservation core** を実行します。通常のデプロイで残りのリソースが作成されます。
