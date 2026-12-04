@@ -47,6 +47,18 @@ bash infrastructure/scripts/setup-staging.sh
 3. `ToriokiStaging` の CloudFormation 出力 `FrontendOrigin` を LIFF の Endpoint URL に設定します。
 4. LINE 実機でログインし、主催者が公演を公開した後、別アカウントで取り置きして双方の一覧に反映されることを確認します。
 
+### Lambda ZIP のアップロードで `NoSuchBucket` が出た場合
+
+GitHub の staging 環境変数 `TORIOKI_ARTIFACT_BUCKET` を、東京リージョンの `ToriokiStagingFoundation` の出力 `ArtifactBucket` と照合します。出力先のバケットが存在する場合は、環境変数をその名前に更新します。
+
+Foundation が管理するバケットが削除された場合は、CloudFormation で Foundation のドリフトを確認します。変更内容を事前に確認するには、Foundation の現行テンプレートでドリフト対応の変更セットを作成し、バケットの再作成を確認してから実行します。Foundation 全体のドリフトをコードの定義に戻す場合は、手順 1 と同じ設定と AWS 権限で次を実行できます。
+
+~~~sh
+bash infrastructure/scripts/setup-staging.sh --revert-drift
+~~~
+
+復旧後、セットアップが出力するバケット名とロール ARN を GitHub の staging 環境変数に反映し、`main` で **Reservation core** を再実行します。
+
 ### staging の変更セット検証に失敗した場合
 
 `AWS::EarlyValidation::ResourceExistenceCheck` が出た場合は、東京リージョンの CloudFormation で、失敗した変更セットの検証イベントを確認します。CLI では失敗した変更セットの ARN を指定します。

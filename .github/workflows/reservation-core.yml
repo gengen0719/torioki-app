@@ -94,7 +94,14 @@ jobs:
           npm run synth --prefix infrastructure -- ToriokiStaging
           object_key="torioki/staging/$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
           zip -j backend/dist/api.zip backend/dist/handler.cjs
-          aws s3 cp backend/dist/api.zip "s3://$TORIOKI_ARTIFACT_BUCKET/$object_key"
+          if ! upload_output=$(aws s3 cp backend/dist/api.zip "s3://$TORIOKI_ARTIFACT_BUCKET/$object_key" 2>&1); then
+            printf '%s\n' "$upload_output" >&2
+            if [[ "$upload_output" == *NoSuchBucket* ]]; then
+              echo '::error::The staging artifact bucket is missing. Check TORIOKI_ARTIFACT_BUCKET against the ToriokiStagingFoundation output and follow the artifact bucket recovery steps in README.md.'
+            fi
+            exit 1
+          fi
+          printf '%s\n' "$upload_output"
           if ! aws cloudformation deploy --stack-name ToriokiStaging \
             --template-file infrastructure/cdk.out/ToriokiStaging.template.json \
             --capabilities CAPABILITY_NAMED_IAM --role-arn "$TORIOKI_EXECUTION_ROLE" \

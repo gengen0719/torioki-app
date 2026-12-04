@@ -1,5 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+deploy_options=()
+case "$#" in
+  0) ;;
+  1)
+    if [[ "$1" != '--revert-drift' ]]; then
+      echo 'Usage: setup-staging.sh [--revert-drift]' >&2
+      exit 2
+    fi
+    deploy_options+=(--revert-drift --force)
+    ;;
+  *) echo 'Usage: setup-staging.sh [--revert-drift]' >&2; exit 2 ;;
+esac
+
 export AWS_PAGER=""
 export AWS_REGION=ap-northeast-1
 export AWS_DEFAULT_REGION="$AWS_REGION"
@@ -22,7 +36,7 @@ setup_dir=$(mktemp -d)
 trap 'rm -rf -- "$setup_dir"' EXIT
 outputs_file="$setup_dir/outputs.json"
 npm exec -- cdk deploy ToriokiStagingFoundation \
-  --require-approval never --outputs-file "$outputs_file"
+  --require-approval never --outputs-file "$outputs_file" "${deploy_options[@]}"
 
 parameter=/torioki/staging/session-key
 if parameter_type=$(aws ssm get-parameter --name "$parameter" --query Parameter.Type --output text 2>&1); then
