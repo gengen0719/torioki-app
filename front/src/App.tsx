@@ -100,15 +100,28 @@ function App() {
       run(() => handler(data));
     };
   }
+  const activeScreen = target.kind === 'invite' ? null : screen;
+  const statusMessage = status || (!ready ? 'LINEに接続しています…' : busy ? '処理中…' : '');
+
   function eventButton(item: LiveEvent, action: () => Promise<void>) {
-    return <li key={item.eventId}><button onClick={() => run(action)}>{item.title} · {item.venue}</button></li>;
+    return <li key={item.eventId}>
+      <button className="event-link" onClick={() => run(action)}>
+        <span className="event-date">
+          <time dateTime={item.eventAt}>{new Intl.DateTimeFormat('ja-JP', {
+            month: 'short', day: 'numeric', timeZone: 'Asia/Tokyo',
+          }).format(new Date(item.eventAt))}</time>
+        </span>
+        <span className="event-info"><strong>{item.title}</strong><span>{item.venue}</span></span>
+        <span className="event-arrow" aria-hidden="true">›</span>
+      </button>
+    </li>;
   }
   function reservationList(operator = false): ReactNode {
     const list = operator ? operatorPath : '/me/reservations';
     const reservations = scopedResult(reservationResults, list);
     if (!reservations) return null;
     if (reservations.length === 0) return <p>申し込みはありません。</p>;
-    return <ul>{reservations.map(item => {
+    return <ul className="record-list">{reservations.map(item => {
       const base = operator ? operatorPath + '/' + item.reservationId : '/me/reservations/' + item.reservationId;
       return <li key={item.reservationId}>
         <p>{item.reservationName} · {item.quantity}枚{item.state === 'cancelled' ? '（取消済み）' : ''}</p>
@@ -123,129 +136,155 @@ function App() {
           <button onClick={() => {
             if (!confirm('この取り置きを取り消しますか？')) return;
             run(async () => { await api.request(base + '/cancel', 'POST'); await refreshReservations(list); });
-          }}>取り消す</button>
+          }} className="button-danger">取り消す</button>
         </>}
       </li>;
     })}</ul>;
   }
 
   return <main className="reservation-app">
-    <h1>とりおき</h1>
-    <p role="status">{status || (!ready ? 'LINEに接続しています…' : '')}</p>
-    {ready && <fieldset disabled={busy}>
-      <nav aria-label="メニュー">
-        <button onClick={() => run(async () => {
-          setEvent(undefined); setTarget({ kind: 'home' }); setScreen('events'); await loadEvents();
-        })}>公演を探す</button>
-        <button onClick={() => run(async () => {
-          setEvent(undefined); setTarget({ kind: 'home' }); setScreen('mine'); await refreshReservations('/me/reservations');
-        })}>自分の取り置き</button>
-        <button onClick={() => {
-          setEvent(undefined); setTarget({ kind: 'home' }); setScreen('manage');
-        }}>{bands.length ? '公演を管理' : 'バンドを登録'}</button>
-      </nav>
-      {target.kind === 'invite' && <section>
-        <h2>バンド運営への招待</h2>
-        <button onClick={() => run(async () => {
-          await api.request('/invitations/' + target.id + '/accept', 'POST', { token: target.token });
-          history.replaceState(null, '', '/');
-          setTarget({ kind: 'home' });
-          setBands((await api.request<Band[]>('/bands')).data);
-          await loadEvents();
-          setStatus('運営メンバーに加わりました。');
-        })}>招待を承諾する</button>
-      </section>}
-      {target.kind !== 'invite' && screen === 'events' && (event ? <section>
-        <h2>{event.title}</h2>
-        <p>{event.venue} · {new Date(event.eventAt).toLocaleString('ja-JP')}</p>
-        <p>{event.canReserve ? `受付中 · 残り${event.remainingQuantity}枚` : errors[event.unavailableReason ?? ''] ?? '現在は申し込めません。'}</p>
-        <button onClick={() => run(async () => {
-          const following = follows.some(band => band.bandId === event.bandId);
-          await api.request('/me/follows/' + event.bandId, following ? 'DELETE' : 'PUT');
-          setFollows((await api.request<Band[]>('/me/follows')).data);
-        })}>{follows.some(band => band.bandId === event.bandId) ? 'フォローを解除' : 'バンドをフォロー'}</button>
-        {event.canReserve && <form onSubmit={submit(async data => {
-          if (!confirm('この内容で取り置きを申し込みますか？')) return;
-          await api.request('/events/' + event.eventId + '/reservations', 'POST', {
-            reservationName: data.get('reservationName'), quantity: Number(data.get('quantity')),
-          });
-          setStatus('取り置きが成立しました。');
-          setEvent((await api.request<LiveEvent>('/events/' + event.eventId)).data);
-        })}>
-          <label>取り置き名 <input name="reservationName" maxLength={100} required /></label>
-          <label>枚数 <input type="number" name="quantity" min="1" max={event.remainingQuantity} defaultValue="1" required /></label>
-          <button>取り置きを申し込む</button>
-        </form>}
-      </section> : <section>
-        <h2>フォロー中の公演</h2>
-        {!events.length && <p>表示できる公演はありません。共有リンクから公演を開けます。</p>}
-        <ul>{events.map(item => eventButton(item, async () => setEvent((await api.request<LiveEvent>('/events/' + item.eventId)).data)))}</ul>
-        {next && <button onClick={() => run(() => loadEvents(next))}>さらに表示</button>}
-      </section>)}
-      {screen === 'mine' && <section><h2>自分の取り置き</h2>{reservationList()}</section>}
-      {screen === 'manage' && <section>
-        <h2>公演管理</h2>
-        <form onSubmit={submit(async data => {
-          await api.request('/bands', 'POST', { displayName: data.get('displayName') });
-          setBands((await api.request<Band[]>('/bands')).data);
-        })}><label>バンド名 <input name="displayName" required /></label><button>登録</button></form>
-        <label>管理するバンド <select value={managedBand} onChange={change => {
-          const id = change.target.value;
-          setManagedBand(id); setManagedEvent(undefined); setInvite(undefined); setManagedEvents([]);
-          if (id) run(async () => {
-            const bandPath = '/bands/' + id;
-            await Promise.all([
-              api.request<LiveEvent[]>(bandPath + '/events').then(({ data }) => setManagedEvents(data)),
-              refreshInvitations(bandPath + '/invitations'),
-            ]);
-          });
-        }}><option value="">選択してください</option>{bands.map(band => <option value={band.bandId} key={band.bandId}>{band.displayName}</option>)}</select></label>
-        {managedBand && <>
+    <header className="app-header">
+      <div className="app-header-inner">
+        <span className="brand-mark" aria-hidden="true">♪</span>
+        <h1>とりおき</h1>
+      </div>
+    </header>
+    <div className="app-content">
+      <p className="app-status" role="status">{statusMessage}</p>
+      {ready && <fieldset disabled={busy}>
+        <nav className="app-nav" aria-label="メニュー">
+          <button aria-current={activeScreen === 'events' ? 'page' : undefined} onClick={() => run(async () => {
+            setEvent(undefined); setTarget({ kind: 'home' }); setScreen('events'); await loadEvents();
+          })}>公演を探す</button>
+          <button aria-current={activeScreen === 'mine' ? 'page' : undefined} onClick={() => run(async () => {
+            setEvent(undefined); setTarget({ kind: 'home' }); setScreen('mine'); await refreshReservations('/me/reservations');
+          })}>自分の取り置き</button>
+          <button aria-current={activeScreen === 'manage' ? 'page' : undefined} onClick={() => {
+            setEvent(undefined); setTarget({ kind: 'home' }); setScreen('manage');
+          }}>{bands.length ? '公演を管理' : 'バンドを登録'}</button>
+        </nav>
+        {target.kind === 'invite' && <section>
+          <h2>バンド運営への招待</h2>
           <button onClick={() => run(async () => {
-            const { data } = await api.request<NonNullable<typeof invite>>(invitationsPath, 'POST');
-            setInvite(data);
-            await refreshInvitations(invitationsPath);
-          })}>運営への招待リンクを発行</button>
-          {invite && <p><a href={reservationEntryUrl(invite.inviteUrl, liffId)}>発行した招待リンク</a></p>}
-          <h3>有効な招待</h3>
-          <button onClick={() => run(() => refreshInvitations(invitationsPath))}>招待一覧を更新</button>
-          {invitations?.length === 0 && <p>有効な招待はありません。</p>}
-          {invitations && <ul>{invitations.map(item => <li key={item.invitationId}>
-            <span>期限 {new Date(item.expiresAt).toLocaleString('ja-JP')} · {item.invitationId.slice(0, 8)}</span>{' '}
-            <button onClick={() => run(async () => {
-              await api.request(invitationsPath + '/' + item.invitationId, 'DELETE');
-              if (invite?.invitationId === item.invitationId) setInvite(undefined);
-              await refreshInvitations(invitationsPath);
-            })}>無効にする</button>
-          </li>)}</ul>}
-          <form onSubmit={submit(async data => {
-            const date = String(data.get('eventAt'));
-            await api.request(eventsPath, 'POST', {
-              title: data.get('title'), venue: data.get('venue'), eventAt: new Date(date + '+09:00').toISOString(),
-              reservationDeadlineDate: data.get('deadline'), capacity: Number(data.get('capacity')),
+            await api.request('/invitations/' + target.id + '/accept', 'POST', { token: target.token });
+            history.replaceState(null, '', '/');
+            setTarget({ kind: 'home' });
+            setBands((await api.request<Band[]>('/bands')).data);
+            await loadEvents();
+            setStatus('運営メンバーに加わりました。');
+          })}>招待を承諾する</button>
+        </section>}
+        {target.kind !== 'invite' && screen === 'events' && (event ? <section>
+          <button className="button-secondary back-button" onClick={() => run(async () => {
+            setEvent(undefined); setTarget({ kind: 'home' }); await loadEvents();
+          })}>‹ 公演一覧へ</button>
+          <h2>{event.title}</h2>
+          <p className="event-meta">{event.venue} · <time dateTime={event.eventAt}>{new Date(event.eventAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}</time>（日本時間）</p>
+          <p className={event.canReserve ? "availability availability-open" : "availability"}>{event.canReserve ? `受付中 · 残り${event.remainingQuantity}枚` : errors[event.unavailableReason ?? ''] ?? '現在は申し込めません。'}</p>
+          <button className="button-secondary" onClick={() => run(async () => {
+            const following = follows.some(band => band.bandId === event.bandId);
+            await api.request('/me/follows/' + event.bandId, following ? 'DELETE' : 'PUT');
+            setFollows((await api.request<Band[]>('/me/follows')).data);
+          })}>{follows.some(band => band.bandId === event.bandId) ? 'フォローを解除' : 'バンドをフォロー'}</button>
+          {event.canReserve && <form onSubmit={submit(async data => {
+            if (!confirm('この内容で取り置きを申し込みますか？')) return;
+            await api.request('/events/' + event.eventId + '/reservations', 'POST', {
+              reservationName: data.get('reservationName'), quantity: Number(data.get('quantity')),
             });
-            setManagedEvents((await api.request<LiveEvent[]>(eventsPath)).data);
+            setStatus('取り置きが成立しました。');
+            setEvent((await api.request<LiveEvent>('/events/' + event.eventId)).data);
           })}>
-            <label>公演名 <input name="title" required /></label><label>会場 <input name="venue" required /></label>
-            <label>公演日時（日本時間） <input name="eventAt" type="datetime-local" required /></label>
-            <label>締切日 <input name="deadline" type="date" required /></label>
-            <label>上限枚数 <input name="capacity" type="number" min="1" required /></label><button>下書きを作成</button>
-          </form>
-          <ul>{managedEvents.map(item => eventButton(item, async () => {
-            setManagedEvent(item); await refreshReservations(eventsPath + '/' + item.eventId + '/reservations');
-          }))}</ul>
-          {managedEvent && <section>
-            <h3>{managedEvent.title}の取り置き</h3>
-            {managedEvent.publicationState !== 'published' && <button onClick={() => run(async () => {
-              setManagedEvent((await api.request<LiveEvent>(eventsPath + '/' + managedEvent.eventId + '/publish', 'POST')).data);
-              setManagedEvents((await api.request<LiveEvent[]>(eventsPath)).data);
-            })}>公演を公開</button>}
-            {managedEvent.shareUrl && <a href={reservationEntryUrl(managedEvent.shareUrl, liffId)}>公演の共有リンク</a>}
-            {reservationList(true)}
-          </section>}
-        </>}
-      </section>}
-    </fieldset>}
+            <label>取り置き名 <input name="reservationName" maxLength={100} required /></label>
+            <label>枚数 <input type="number" name="quantity" min="1" max={event.remainingQuantity} defaultValue="1" required /></label>
+            <button>取り置きを申し込む</button>
+          </form>}
+        </section> : <section>
+          <h2>フォロー中の公演</h2>
+          {events.length ? <ul className="event-list">{events.map(item => eventButton(item, async () => setEvent((await api.request<LiveEvent>('/events/' + item.eventId)).data)))}</ul> :
+            <div className="empty-state">
+              <strong>表示できる公演はありません</strong>
+              <p>公演の共有リンクから、詳細を確認できます。</p>
+            </div>}
+          {next && <button onClick={() => run(() => loadEvents(next))}>さらに表示</button>}
+        </section>)}
+        {screen === 'mine' && <section><h2>自分の取り置き</h2>{reservationList()}</section>}
+        {screen === 'manage' && <section>
+          <h2>公演管理</h2>
+          <div className="management-group">
+            <h3>バンドを登録</h3>
+            <form onSubmit={submit(async data => {
+              await api.request('/bands', 'POST', { displayName: data.get('displayName') });
+              setBands((await api.request<Band[]>('/bands')).data);
+            })}><label>バンド名 <input name="displayName" required /></label><button>登録</button></form>
+          </div>
+          {bands.length > 0 && <label className="band-picker">管理するバンド <select value={managedBand} onChange={change => {
+            const id = change.target.value;
+            setManagedBand(id); setManagedEvent(undefined); setInvite(undefined); setManagedEvents([]);
+            if (id) run(async () => {
+              const bandPath = '/bands/' + id;
+              await Promise.all([
+                api.request<LiveEvent[]>(bandPath + '/events').then(({ data }) => setManagedEvents(data)),
+                refreshInvitations(bandPath + '/invitations'),
+              ]);
+            });
+          }}><option value="">選択してください</option>{bands.map(band => <option value={band.bandId} key={band.bandId}>{band.displayName}</option>)}</select></label>}
+          {managedBand && <>
+            <div className="management-group">
+              <h3>運営メンバーの招待</h3>
+              <button onClick={() => run(async () => {
+                const { data } = await api.request<NonNullable<typeof invite>>(invitationsPath, 'POST');
+                setInvite(data);
+                await refreshInvitations(invitationsPath);
+              })}>運営への招待リンクを発行</button>
+              {invite && <p><a href={reservationEntryUrl(invite.inviteUrl, liffId)}>発行した招待リンク</a></p>}
+              <h4>有効な招待</h4>
+              <button className="button-secondary" onClick={() => run(() => refreshInvitations(invitationsPath))}>招待一覧を更新</button>
+              {invitations?.length === 0 && <p>有効な招待はありません。</p>}
+              {invitations && <ul className="record-list">{invitations.map(item => <li key={item.invitationId}>
+                <span>期限 {new Date(item.expiresAt).toLocaleString('ja-JP')} · {item.invitationId.slice(0, 8)}</span>{' '}
+                <button onClick={() => run(async () => {
+                  await api.request(invitationsPath + '/' + item.invitationId, 'DELETE');
+                  if (invite?.invitationId === item.invitationId) setInvite(undefined);
+                  await refreshInvitations(invitationsPath);
+                })} className="button-danger">無効にする</button>
+              </li>)}</ul>}
+            </div>
+            <div className="management-group">
+              <h3>公演の下書き</h3>
+              <form onSubmit={submit(async data => {
+                const date = String(data.get('eventAt'));
+                await api.request(eventsPath, 'POST', {
+                  title: data.get('title'), venue: data.get('venue'), eventAt: new Date(date + '+09:00').toISOString(),
+                  reservationDeadlineDate: data.get('deadline'), capacity: Number(data.get('capacity')),
+                });
+                setManagedEvents((await api.request<LiveEvent[]>(eventsPath)).data);
+              })}>
+                <label>公演名 <input name="title" required /></label><label>会場 <input name="venue" required /></label>
+                <label>公演日時（日本時間） <input name="eventAt" type="datetime-local" required /></label>
+                <label>締切日 <input name="deadline" type="date" required /></label>
+                <label>上限枚数 <input name="capacity" type="number" min="1" required /></label><button>下書きを作成</button>
+              </form>
+            </div>
+            <div className="management-group">
+              <h3>登録済みの公演</h3>
+              {managedEvents.length === 0 && <p>登録済みの公演はありません。</p>}
+              <ul className="event-list">{managedEvents.map(item => eventButton(item, async () => {
+                setManagedEvent(item); await refreshReservations(eventsPath + '/' + item.eventId + '/reservations');
+              }))}</ul>
+              {managedEvent && <section>
+                <h3>{managedEvent.title}の取り置き</h3>
+                {managedEvent.publicationState !== 'published' && <button onClick={() => run(async () => {
+                  setManagedEvent((await api.request<LiveEvent>(eventsPath + '/' + managedEvent.eventId + '/publish', 'POST')).data);
+                  setManagedEvents((await api.request<LiveEvent[]>(eventsPath)).data);
+                })}>公演を公開</button>}
+                {managedEvent.shareUrl && <a href={reservationEntryUrl(managedEvent.shareUrl, liffId)}>公演の共有リンク</a>}
+                {reservationList(true)}
+              </section>}
+            </div>
+          </>}
+        </section>}
+      </fieldset>}
+    </div>
   </main>;
 }
 
