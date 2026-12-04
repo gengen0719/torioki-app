@@ -114,14 +114,32 @@ jobs:
               --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue | [0]" --output text
           }
           frontend_origin=$(output FrontendOrigin)
-          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$frontend_origin/api/v1/bands")
-          test "$status" = 401
+          if [[ "$frontend_origin" != https://* ]]; then
+            echo '::error::CloudFormation did not return a valid FrontendOrigin URL.'
+            exit 1
+          fi
+          check_api() {
+            local expected=$1 method=$2 path=$3 result status
+            shift 3
+            if ! result=$(curl --silent --show-error --max-time 30 --output /dev/null \
+              --write-out '%{http_code} %{header_json}' --request "$method" "$@" "$frontend_origin$path"); then
+              echo "::error::$method $path could not be reached at $frontend_origin."
+              return 1
+            fi
+            status=${result%% *}
+            if [[ "$status" != "$expected" ]]; then
+              echo "::error::$method $path returned HTTP $status, expected $expected ($frontend_origin)."
+              printf '%s\n' "${result#* }" | jq -c 'with_entries(select(.key | IN("x-cache", "x-amz-cf-id", "x-amzn-requestid", "x-amzn-errortype", "content-type")))'
+              return 1
+            fi
+            echo "$method $path returned HTTP $status."
+          }
+          check_api 401 GET /api/v1/bands
           payload='{}'
           payload_hash=$(printf '%s' "$payload" | sha256sum | cut -d' ' -f1)
-          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+          check_api 400 POST /api/v1/session \
             --header 'content-type: application/json' --header "x-amz-content-sha256: $payload_hash" \
-            --data-binary "$payload" "$frontend_origin/api/v1/session")
-          test "$status" = 400
+            --data-binary "$payload"
           frontend_bucket=$(output FrontendBucket)
           distribution=$(output FrontendDistributionId)
           npm run build --prefix front
