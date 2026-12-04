@@ -49,7 +49,7 @@ bash infrastructure/scripts/setup-staging.sh
 
 ### Codex Cloud から staging を参照する
 
-取り置きアプリの Codex Cloud 環境用に、**Advanced → OIDC** で AWS 接続を用意し、その接続 ID（`oic_...`）を控えます。OIDC の Subject はその接続 ID に完全一致し、Audience は `sts.amazonaws.com` です。[Codex Cloud の OIDC 設定](https://learn.chatgpt.com/docs/environments/cloud-environments#access-cloud-resources-with-oidc)
+取り置きアプリの Codex Cloud 環境用に、**Advanced → OIDC** で AWS 接続を作成します。Role ARN 欄には `arn:aws:iam::<ステージングの12桁AWSアカウントID>:role/torioki-codex-staging-read-only` を入力します。ロール名は CDK で固定しているため、デプロイ前に ARN を組み立てられます。接続を保存して発行された接続 ID（`oic_...`）を控えます。OIDC の Subject はその接続 ID に完全一致し、Audience は `sts.amazonaws.com` です。[Codex Cloud の OIDC 設定](https://learn.chatgpt.com/docs/environments/cloud-environments#access-cloud-resources-with-oidc)
 
 ステージングと同じ AWS アカウントに管理用プロファイルで接続し、専用の CDK スタックをデプロイします。IAM に `auth.openai.com` の OIDC プロバイダーがある場合（同じアカウントでお手伝いカレンダーが管理している場合など）は、Audience に `sts.amazonaws.com` が含まれることを確認し、`existing` を指定します。プロバイダーがない場合は `create` を指定します。更新時も同じモードを指定します。
 
@@ -63,7 +63,7 @@ npm exec -- cdk deploy ToriokiStagingCodexAccess \
   --parameters CodexOidcProviderMode=existing
 ```
 
-`oic_REPLACE_ME` は実際の接続 ID に置き換えます。出力 `CodexStagingReadOnlyRoleArn` を AWS 接続の Role ARN に設定し、取り置きアプリの Codex Cloud 環境に接続を追加して公開します。制限付きネットワークでは、利用する AWS API のエンドポイント（東京の STS、CloudWatch Logs、CloudFormation、DynamoDB、Lambda）を許可します。
+`oic_REPLACE_ME` は実際の接続 ID に置き換えます。出力 `CodexStagingReadOnlyRoleArn` が AWS 接続に入力した ARN と一致することを確認し、取り置きアプリの Codex Cloud 環境に接続を追加して公開します。制限付きネットワークでは、利用する AWS API のエンドポイント（東京の STS、CloudWatch Logs、CloudFormation、DynamoDB、Lambda）を許可します。
 
 新しいタスクで AWS CLI を使って参照を確認します。複数の AWS 接続を使う場合は対象の接続エイリアスを `AWS_PROFILE` に指定してください。
 
