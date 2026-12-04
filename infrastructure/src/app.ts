@@ -1,4 +1,5 @@
 import { App } from 'aws-cdk-lib';
+import { createCodexStagingAccessStack } from './codex-staging-access.js';
 import { createFoundationStack } from './foundation.js';
 import { createStagingStack } from './staging.js';
 
@@ -14,3 +15,4 @@ createStagingStack(app, {
   channelId: process.env.TORIOKI_LINE_CHANNEL_ID ?? '000000',
   shareOrigin: process.env.TORIOKI_SHARE_ORIGIN,
 });
+createCodexStagingAccessStack(app, account);
