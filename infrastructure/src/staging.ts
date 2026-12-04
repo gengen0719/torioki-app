@@ -5,6 +5,8 @@ import { FunctionUrlOrigin, S3BucketOrigin } from 'aws-cdk-lib/aws-cloudfront-or
 
 export const stageRegion = 'ap-northeast-1';
 export const stackName = 'ToriokiStaging';
+export const stagingApiName = 'torioki-staging-api';
+export const stagingDataName = 'torioki-staging-data';
 export const sessionParameter = '/torioki/staging/session-key';
 
 interface StageProps {
@@ -35,7 +37,7 @@ export function createStagingStack(app: App, props: StageProps) {
     enforceSSL: true,
   });
   const table = new dynamo.Table(stack, 'Data', {
-    tableName: 'torioki-staging-data',
+    tableName: stagingDataName,
     partitionKey: { name: 'pk', type: dynamo.AttributeType.STRING },
     sortKey: { name: 'sk', type: dynamo.AttributeType.STRING },
     billingMode: dynamo.BillingMode.PAY_PER_REQUEST,
@@ -43,7 +45,7 @@ export function createStagingStack(app: App, props: StageProps) {
   });
 
   const appLog = new logs.LogGroup(stack, 'AppLogs', {
-    logGroupName: '/aws/lambda/torioki-staging-api', retention: logs.RetentionDays.ONE_WEEK,
+    logGroupName: '/aws/lambda/' + stagingApiName, retention: logs.RetentionDays.ONE_WEEK,
   });
   const apiRole = new iam.Role(stack, 'ApiRuntimeRole', {
     roleName: 'torioki-staging-api-runtime',
@@ -51,7 +53,7 @@ export function createStagingStack(app: App, props: StageProps) {
   });
   appLog.grantWrite(apiRole);
   const fn = new lambda.Function(stack, 'Api', {
-    functionName: 'torioki-staging-api',
+    functionName: stagingApiName,
     handler: 'handler.handler',
     runtime: lambda.Runtime.NODEJS_22_X,
     code: lambda.Code.fromBucket(artifactBucket, artifactKey.valueAsString),

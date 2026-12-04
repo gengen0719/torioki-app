@@ -47,6 +47,36 @@ bash infrastructure/scripts/setup-staging.sh
 3. `ToriokiStaging` の CloudFormation 出力 `FrontendOrigin` を LIFF の Endpoint URL に設定します。
 4. LINE 実機でログインし、主催者が公演を公開した後、別アカウントで取り置きして双方の一覧に反映されることを確認します。
 
+### Codex Cloud から staging を参照する
+
+取り置きアプリの Codex Cloud 環境用に、**Advanced → OIDC** で AWS 接続を用意し、その接続 ID（`oic_...`）を控えます。OIDC の Subject はその接続 ID に完全一致し、Audience は `sts.amazonaws.com` です。[Codex Cloud の OIDC 設定](https://learn.chatgpt.com/docs/environments/cloud-environments#access-cloud-resources-with-oidc)
+
+ステージングと同じ AWS アカウントに管理用プロファイルで接続し、専用の CDK スタックをデプロイします。IAM に `auth.openai.com` の OIDC プロバイダーがある場合（同じアカウントでお手伝いカレンダーが管理している場合など）は、Audience に `sts.amazonaws.com` が含まれることを確認し、`existing` を指定します。プロバイダーがない場合は `create` を指定します。更新時も同じモードを指定します。
+
+```bash
+export TORIOKI_AWS_ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
+# TORIOKI_AWS_ACCOUNT がステージングの AWS アカウントと一致することを確認する
+cd infrastructure
+npm ci
+npm exec -- cdk deploy ToriokiStagingCodexAccess \
+  --parameters CodexConnectionId=oic_REPLACE_ME \
+  --parameters CodexOidcProviderMode=existing
+```
+
+`oic_REPLACE_ME` は実際の接続 ID に置き換えます。出力 `CodexStagingReadOnlyRoleArn` を AWS 接続の Role ARN に設定し、取り置きアプリの Codex Cloud 環境に接続を追加して公開します。制限付きネットワークでは、利用する AWS API のエンドポイント（東京の STS、CloudWatch Logs、CloudFormation、DynamoDB、Lambda）を許可します。
+
+新しいタスクで AWS CLI を使って参照を確認します。複数の AWS 接続を使う場合は対象の接続エイリアスを `AWS_PROFILE` に指定してください。
+
+```bash
+export AWS_REGION=ap-northeast-1 AWS_DEFAULT_REGION=ap-northeast-1 AWS_PAGER=""
+aws sts get-caller-identity
+aws logs tail /aws/lambda/torioki-staging-api --since 1h
+aws cloudformation list-stack-resources --stack-name ToriokiStaging
+aws dynamodb describe-table --table-name torioki-staging-data
+```
+
+閲覧権限は上記の Lambda ログ、ステージングのスタック構成、DynamoDB テーブルの設定、Lambda の Function URL 設定とリソースポリシーに絞っています。
+
 ### Lambda ZIP のアップロードで `NoSuchBucket` が出た場合
 
 GitHub の staging 環境変数 `TORIOKI_ARTIFACT_BUCKET` を、東京リージョンの `ToriokiStagingFoundation` の出力 `ArtifactBucket` と照合します。出力先のバケットが存在する場合は、環境変数をその名前に更新します。
