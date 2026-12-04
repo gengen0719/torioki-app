@@ -18,8 +18,9 @@ if [[ "$actual_account" != "$TORIOKI_AWS_ACCOUNT" ]]; then
 fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-outputs_file=$(mktemp)
-trap 'rm -f "$outputs_file"' EXIT
+setup_dir=$(mktemp -d)
+trap 'rm -rf -- "$setup_dir"' EXIT
+outputs_file="$setup_dir/outputs.json"
 npm exec -- cdk deploy ToriokiStagingFoundation \
   --require-approval never --outputs-file "$outputs_file"
 
@@ -30,13 +31,16 @@ if parameter_type=$(aws ssm get-parameter --name "$parameter" --query Parameter.
     exit 1
   fi
 elif [[ "$parameter_type" == *'(ParameterNotFound)'* ]]; then
-  # Pass the key through stdin without overwriting any existing value.
+  # Use a private temporary file so the CLI can read the JSON from a regular file.
+  parameter_file="$setup_dir/session-key.json"
   node --input-type=module -e '
     import { randomBytes } from "node:crypto";
     process.stdout.write(JSON.stringify({
       Name: process.argv[1], Type: "SecureString", Value: randomBytes(32).toString("base64url"),
+      Overwrite: false,
     }));
-  ' "$parameter" | aws ssm put-parameter --cli-input-json file:///dev/stdin --output json
+  ' "$parameter" > "$parameter_file"
+  aws ssm put-parameter --cli-input-json "file://$parameter_file" --output json
 else
   echo "$parameter_type" >&2
   exit 1
