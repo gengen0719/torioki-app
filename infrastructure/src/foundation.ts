@@ -63,7 +63,8 @@ export function createFoundationStack(app: App, props: FoundationProps) {
       new iam.PolicyStatement({
         actions: ['cloudformation:CreateChangeSet', 'cloudformation:DescribeChangeSet',
           'cloudformation:ExecuteChangeSet', 'cloudformation:DescribeStacks',
-          'cloudformation:DescribeStackEvents'],
+          'cloudformation:DescribeStackEvents', 'cloudformation:DescribeEvents',
+          'cloudformation:GetTemplateSummary'],
         resources: [stagingStackArn],
       }),
       new iam.PolicyStatement({
@@ -112,6 +113,12 @@ export function createFoundationStack(app: App, props: FoundationProps) {
             service: 'logs', resource: 'log-group', resourceName, arnFormat: ArnFormat.COLON_RESOURCE_NAME,
           })),
         ),
+      }),
+      new iam.PolicyStatement({
+        // DescribeIndexPolicies does not support resource-level permissions.
+        actions: ['logs:DescribeIndexPolicies'],
+        resources: ['*'],
+        conditions: { StringEquals: { 'aws:RequestedRegion': stageRegion } },
       }),
       new iam.PolicyStatement({
         actions: ['logs:DescribeLogGroups', 'logs:CreateLogDelivery', 'logs:PutResourcePolicy',

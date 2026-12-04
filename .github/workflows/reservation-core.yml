@@ -77,6 +77,7 @@ jobs:
           aws-region: ap-northeast-1
           role-to-assume: ${{ vars.TORIOKI_DEPLOY_ROLE }}
       - if: steps.check-main.outputs.current == 'true'
+        name: Deploy and smoke-test staging
         shell: bash
         run: |
           : "${TORIOKI_AWS_ACCOUNT:?}" "${TORIOKI_LINE_CHANNEL_ID:?}" "${TORIOKI_ARTIFACT_BUCKET:?}" "${TORIOKI_EXECUTION_ROLE:?}"
@@ -99,6 +100,10 @@ jobs:
             --capabilities CAPABILITY_NAMED_IAM --role-arn "$TORIOKI_EXECUTION_ROLE" \
             --parameter-overrides "ArtifactBucket=$TORIOKI_ARTIFACT_BUCKET" "ArtifactKey=$object_key" \
             --no-fail-on-empty-changeset; then
+            aws cloudformation describe-events --stack-name ToriokiStaging \
+              --filters FailedEvents=true \
+              --query "OperationEvents[:15].[Timestamp,LogicalResourceId,EventType,ValidationStatusReason,ResourceStatusReason]" \
+              --output table || echo "::warning::Could not retrieve CloudFormation operation events."
             aws cloudformation describe-stack-events --stack-name ToriokiStaging \
               --query "StackEvents[?ends_with(ResourceStatus, '_FAILED')].[Timestamp,LogicalResourceId,ResourceStatusReason] | [:15]" \
               --output table || true
