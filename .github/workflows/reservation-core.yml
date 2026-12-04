@@ -6,6 +6,7 @@ on:
     paths: ['backend/**', 'front/**', 'infrastructure/**', '.github/workflows/reservation-core.yml']
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -38,7 +39,7 @@ jobs:
       - run: npm run synth --prefix infrastructure
 
   deploy-staging:
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: verify
     runs-on: ubuntu-latest
     environment: staging
