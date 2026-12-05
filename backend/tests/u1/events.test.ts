@@ -3,7 +3,7 @@ import { deadlineAt, eventInput, applyEventPatch, eventView } from '../../src/ev
 
 const input = {
   title: 'Live', venue: 'Hall', eventAt: '2027-03-21T03:00:00Z',
-  reservationDeadlineDate: '2027-03-20', capacity: 12,
+  reservationDeadlineDate: '2027-03-20', capacity: 12, price: 2500,
 };
 const event = { ...input, eventId: 'e1', bandId: 'b1', publicationState: 'published' as const, booked: 2, revision: 1 };
 
@@ -15,6 +15,21 @@ describe('event registration and publication', () => {
   it('rejects impossible dates and non-positive capacity', () => {
     expect(() => eventInput({ ...input, reservationDeadlineDate: '2027-02-29' })).toThrow();
     expect(() => eventInput({ ...input, capacity: 0 })).toThrow();
+  });
+  it('exposes the price after creation and allows setting it on an existing published event', () => {
+    const draft = eventInput({ ...input, price: 2500 });
+    expect(eventView({ ...event, ...draft }, false, 0).price).toBe(2500);
+    const legacy = { ...event, price: undefined };
+    expect(eventView(legacy, false, 0).price).toBe(0);
+    expect(applyEventPatch(legacy, { title: 'Updated live' }).price).toBe(0);
+
+    const free = applyEventPatch(legacy, { price: 0 });
+    expect(eventView(free, false, 0).price).toBe(0);
+    expect(applyEventPatch(free, { title: 'Updated live' }).price).toBe(0);
+  });
+  it.each([undefined, '', -1, 1.5, '2000', null, Number.MAX_SAFE_INTEGER + 1])('rejects invalid ticket price %s', price => {
+    expect(() => eventInput({ ...input, price })).toThrow(expect.objectContaining({ code: 'INVALID_PRICE' }));
+    expect(() => applyEventPatch(event, { price })).toThrow(expect.objectContaining({ code: 'INVALID_PRICE' }));
   });
   it('keeps the cutoff fixed after publication', () => {
     expect(() => applyEventPatch(event, { reservationDeadlineDate: '2027-03-19' })).toThrow(expect.objectContaining({ code: 'DEADLINE_LOCKED' }));
