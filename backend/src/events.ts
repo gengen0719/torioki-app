@@ -5,7 +5,9 @@ export class ApiError extends Error {
 }
 
 export type EventInput = ReturnType<typeof eventInput>;
-export type LiveEvent = EventInput & {
+// Events stored before ticket pricing was introduced may lack a price.
+export type LiveEvent = Omit<EventInput, 'price'> & {
+  price?: number;
   eventId: string;
   bandId: string;
   revision: number;
@@ -44,17 +46,22 @@ export function eventInput(body: Record<string, unknown>) {
   }
   const reservationDeadlineDate = requiredText(body.reservationDeadlineDate);
   deadlineAt(reservationDeadlineDate);
+  const price = body.price;
+  if (typeof price !== 'number' || !Number.isSafeInteger(price) || price < 0) {
+    throw new ApiError(400, 'INVALID_PRICE', 'The price must be a non-negative integer in yen');
+  }
   return {
     title: requiredText(body.title),
     venue: requiredText(body.venue),
     eventAt,
     reservationDeadlineDate,
     capacity: positiveInteger(body.capacity),
+    price,
   };
 }
 
 export function applyEventPatch(event: LiveEvent, patch: Record<string, unknown>): LiveEvent {
-  const next = eventInput({ ...event, ...patch });
+  const next = eventInput({ ...event, price: event.price ?? 0, ...patch });
   if (event.publicationState === 'published' && next.reservationDeadlineDate !== event.reservationDeadlineDate) {
     throw new ApiError(409, 'DEADLINE_LOCKED', 'The published deadline is fixed');
   }
@@ -65,8 +72,8 @@ export function applyEventPatch(event: LiveEvent, patch: Record<string, unknown>
 }
 
 export function publicFields(event: LiveEvent) {
-  const { booked, revision, ...fields } = event;
-  return fields;
+  const { booked, revision, price = 0, ...fields } = event;
+  return { ...fields, price };
 }
 
 export function eventView(event: LiveEvent, hasActiveReservation: boolean, now: number) {

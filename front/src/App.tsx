@@ -14,6 +14,14 @@ const api = reservationApi(origin || window.location.origin);
 let startup: Promise<void> | undefined;
 type Invitation = { invitationId: string; expiresAt: number };
 
+const yen = new Intl.NumberFormat('ja-JP', { style: 'currency', currency: 'JPY' });
+
+function PriceInput({ price }: { price?: number }) {
+  return <label>チケット料金（円）
+    <input name="price" type="number" min="0" max={Number.MAX_SAFE_INTEGER} step="1" defaultValue={price} required />
+  </label>;
+}
+
 async function signIn() {
   if (!liffId) throw new Error('ステージングの接続設定が必要です。');
   await liff.init({ liffId });
@@ -111,7 +119,7 @@ function App() {
             month: 'short', day: 'numeric', timeZone: 'Asia/Tokyo',
           }).format(new Date(item.eventAt))}</time>
         </span>
-        <span className="event-info"><strong>{item.title}</strong><span>{item.venue}</span></span>
+        <span className="event-info"><strong>{item.title}</strong><span>{item.venue} · {yen.format(item.price)}</span></span>
         <span className="event-arrow" aria-hidden="true">›</span>
       </button>
     </li>;
@@ -180,6 +188,7 @@ function App() {
           })}>‹ 公演一覧へ</button>
           <h2>{event.title}</h2>
           <p className="event-meta">{event.venue} · <time dateTime={event.eventAt}>{new Date(event.eventAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}</time>（日本時間）</p>
+          <p className="event-meta">チケット料金（1枚） {yen.format(event.price)}</p>
           <p className={event.canReserve ? "availability availability-open" : "availability"}>{event.canReserve ? `受付中 · 残り${event.remainingQuantity}枚` : errors[event.unavailableReason ?? ''] ?? '現在は申し込めません。'}</p>
           <button className="button-secondary" onClick={() => run(async () => {
             const following = follows.some(band => band.bandId === event.bandId);
@@ -256,13 +265,16 @@ function App() {
                 await api.request(eventsPath, 'POST', {
                   title: data.get('title'), venue: data.get('venue'), eventAt: new Date(date + '+09:00').toISOString(),
                   reservationDeadlineDate: data.get('deadline'), capacity: Number(data.get('capacity')),
+                  price: Number(data.get('price') || NaN),
                 });
                 setManagedEvents((await api.request<LiveEvent[]>(eventsPath)).data);
               })}>
                 <label>公演名 <input name="title" required /></label><label>会場 <input name="venue" required /></label>
                 <label>公演日時（日本時間） <input name="eventAt" type="datetime-local" required /></label>
                 <label>締切日 <input name="deadline" type="date" required /></label>
-                <label>上限枚数 <input name="capacity" type="number" min="1" required /></label><button>下書きを作成</button>
+                <label>上限枚数 <input name="capacity" type="number" min="1" required /></label>
+                <PriceInput />
+                <button>下書きを作成</button>
               </form>
             </div>
             <div className="management-group">
@@ -273,6 +285,17 @@ function App() {
               }))}</ul>
               {managedEvent && <section>
                 <h3>{managedEvent.title}の取り置き</h3>
+                <form key={managedEvent.eventId} onSubmit={submit(async data => {
+                  const { data: updated } = await api.request<LiveEvent>(eventsPath + '/' + managedEvent.eventId, 'PATCH', {
+                    price: Number(data.get('price') || NaN),
+                  });
+                  setManagedEvent(updated);
+                  setManagedEvents(previous => previous.map(item => item.eventId === updated.eventId ? updated : item));
+                  setStatus('チケット料金を保存しました。');
+                })}>
+                  <PriceInput price={managedEvent.price} />
+                  <button>チケット料金を保存</button>
+                </form>
                 {managedEvent.publicationState !== 'published' && <button onClick={() => run(async () => {
                   setManagedEvent((await api.request<LiveEvent>(eventsPath + '/' + managedEvent.eventId + '/publish', 'POST')).data);
                   setManagedEvents((await api.request<LiveEvent[]>(eventsPath)).data);

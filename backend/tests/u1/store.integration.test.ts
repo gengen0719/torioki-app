@@ -35,7 +35,7 @@ describe.skipIf(!process.env.DYNAMODB_LOCAL_ENDPOINT)('DynamoDB reservation tran
     const event: LiveEvent = {
       eventId: randomUUID(), bandId: randomUUID(), title: 'Live', venue: 'Hall',
       eventAt: '2027-03-21T03:00:00Z', reservationDeadlineDate: '2027-03-20',
-      revision: 1, booked: 0, capacity, publicationState: 'published',
+      revision: 1, booked: 0, capacity, price: 1500, publicationState: 'published',
     };
     await store.resolveParticipant(owner, 'line-' + owner);
     await store.createBand(owner, { bandId: event.bandId, displayName: 'Band' });
@@ -97,7 +97,7 @@ describe.skipIf(!process.env.DYNAMODB_LOCAL_ENDPOINT)('DynamoDB reservation tran
     const route = '/bands/' + band.bandId + '/events';
     const draft = await call('POST', route, operator, {
       title: 'Live', venue: 'Hall', eventAt: '2027-03-21T03:00:00Z',
-      reservationDeadlineDate: '2027-03-20', capacity: 2,
+      reservationDeadlineDate: '2027-03-20', capacity: 2, price: 1500,
     });
     expect(draft.status).toBe(201);
     const eventId = draft.data.eventId;

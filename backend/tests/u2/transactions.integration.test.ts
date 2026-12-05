@@ -54,7 +54,7 @@ describe.skipIf(!process.env.DYNAMODB_LOCAL_ENDPOINT)('U2 behavior through Dynam
     const { data: band } = await call(operator, 'POST', '/bands', { displayName: 'Band' });
     const bandEvents = '/bands/' + band.bandId + '/events';
     const input = {
-      title: 'Live', venue: 'Hall', eventAt: '2027-03-21T03:00:00Z', capacity: 2,
+      title: 'Live', venue: 'Hall', eventAt: '2027-03-21T03:00:00Z', capacity: 2, price: 1500,
       reservationDeadlineDate: '2027-03-20',
     };
     const { data: event } = await call(operator, 'POST', bandEvents, input);
