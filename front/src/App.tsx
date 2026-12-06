@@ -132,6 +132,7 @@ function App() {
     return <ul className="record-list">{reservations.map(item => {
       const base = operator ? operatorPath + '/' + item.reservationId : '/me/reservations/' + item.reservationId;
       return <li key={item.reservationId}>
+        {!operator && <h3>{item.eventTitle ?? '公演名を取得できません'}</h3>}
         <p>{item.reservationName} · {item.quantity}枚{item.state === 'cancelled' ? '（取消済み）' : ''}</p>
         {item.state !== 'cancelled' && <>
           {operator && <form onSubmit={submit(async data => {

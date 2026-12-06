@@ -226,7 +226,17 @@ export function createApi({ store, sessions, verifyLine, now, log, shareOrigin: 
       if (ownRoute && method === 'GET') {
         operation = 'my-reservations';
         const reservationId = ownRoute[1];
-        if (!reservationId) return response(200, await store.listMyReservations(actor));
+        if (!reservationId) {
+          const reservations = await store.listMyReservations(actor);
+          const eventIds = new Set(reservations.map(item => item.eventId));
+          const titles = new Map(await Promise.all(Array.from(eventIds, async eventId => {
+            const event = await store.getEvent(eventId);
+            return [eventId, event?.title] as const;
+          })));
+          return response(200, reservations.map(item => ({
+            ...item, eventTitle: titles.get(item.eventId) ?? null,
+          })));
+        }
         const entry = await store.getMyReservation(actor, reservationId);
         if (!entry) throw notFound();
         return response(200, entry);

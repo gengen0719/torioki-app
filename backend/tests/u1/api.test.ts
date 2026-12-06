@@ -7,9 +7,10 @@ const session = createSessionService(Buffer.alloc(32, 1).toString('base64url'));
 const { token, participantId } = session.issue('line', 1);
 const resolveParticipant = vi.fn();
 const getEvent = vi.fn();
+const listMyReservations = vi.fn();
 const getBandMembership = vi.fn(async () => false);
 const api = createApi({
-  store: { getEvent, getBandMembership, resolveParticipant } as unknown as Store,
+  store: { getEvent, getBandMembership, listMyReservations, resolveParticipant } as unknown as Store,
   sessions: session,
   verifyLine: async () => 'line',
   now: () => 2,
@@ -42,5 +43,25 @@ describe('the screen API boundary', () => {
     const result = await api({ method: 'GET', path: '/api/v1/events/e', authorization: 'Bearer ' + token });
     expect(result.statusCode).toBe(500);
     expect(result.body).not.toContain('private upstream detail');
+  });
+  it('adds a public-facing title to existing reservations and keeps entries with missing events', async () => {
+    const active = { reservationId: 'r1', eventId: 'e1', reservationName: 'Guest', quantity: 1, state: 'active' };
+    const cancelled = { ...active, reservationId: 'r2', state: 'cancelled' };
+    const missing = { ...active, reservationId: 'r3', eventId: 'missing' };
+    listMyReservations.mockResolvedValue([active, cancelled, missing]);
+    getEvent.mockClear().mockImplementation(async id => id === 'e1' ? { title: '春のライブ', booked: 4 } : undefined);
+
+    const result = await api({
+      method: 'GET', path: '/api/v1/me/reservations', authorization: 'Bearer ' + token,
+    });
+
+    expect(result.statusCode).toBe(200);
+    expect(listMyReservations).toHaveBeenCalledWith(participantId);
+    expect(getEvent.mock.calls).toEqual([['e1'], ['missing']]);
+    expect(JSON.parse(result.body)).toEqual([
+      { ...active, eventTitle: '春のライブ' },
+      { ...cancelled, eventTitle: '春のライブ' },
+      { ...missing, eventTitle: null },
+    ]);
   });
 });

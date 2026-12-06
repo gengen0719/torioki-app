@@ -113,7 +113,9 @@ describe.skipIf(!process.env.DYNAMODB_LOCAL_ENDPOINT)('DynamoDB reservation tran
     const reservation = await call('POST', eventRoute + '/reservations', guest, input);
     expect(reservation.status).toBe(201);
     expect((await call('GET', eventRoute, guest)).data.hasActiveReservation).toBe(true);
-    expect((await call('GET', '/me/reservations', guest)).data).toEqual([reservation.data]);
+    expect((await call('GET', '/me/reservations', guest)).data).toEqual([
+      { ...reservation.data, eventTitle: 'Live' },
+    ]);
     expect((await call('GET', '/me/reservations/' + reservation.data.reservationId, guest)).data).toEqual(reservation.data);
     expect((await call('GET', '/me/reservations/' + reservation.data.reservationId, operator)).status).toBe(404);
     expect((await call('GET', managed + '/reservations', operator)).data).toEqual([reservation.data]);

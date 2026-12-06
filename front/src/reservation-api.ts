@@ -16,6 +16,7 @@ export interface LiveEvent {
 export interface Reservation {
   reservationId: string;
   eventId: string;
+  eventTitle?: string | null;
   reservationName: string;
   quantity: number;
   state: 'active' | 'cancelled';
