@@ -1,9 +1,11 @@
-import { App } from 'aws-cdk-lib';
+import { App, Tags } from 'aws-cdk-lib';
 import { createCodexStagingAccessStack } from './codex-staging-access.js';
 import { createFoundationStack } from './foundation.js';
 import { createStagingStack } from './staging.js';
 
 const app = new App();
+Tags.of(app).add('application', 'gengen0719:torioki-app');
+Tags.of(app).add('environment', 'develop');
 const account = process.env.TORIOKI_AWS_ACCOUNT ?? '000000000000';
 createFoundationStack(app, {
   account,
