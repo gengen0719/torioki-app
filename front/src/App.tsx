@@ -166,7 +166,7 @@ function App() {
           })}>公演を探す</button>
           <button aria-current={activeScreen === 'mine' ? 'page' : undefined} onClick={() => run(async () => {
             setEvent(undefined); setTarget({ kind: 'home' }); setScreen('mine'); await refreshReservations('/me/reservations');
-          })}>自分の取り置き</button>
+          })}>取り置き</button>
           <button aria-current={activeScreen === 'manage' ? 'page' : undefined} onClick={() => {
             setEvent(undefined); setTarget({ kind: 'home' }); setScreen('manage');
           }}>{bands.length ? '公演を管理' : 'バンドを登録'}</button>
@@ -216,7 +216,7 @@ function App() {
             </div>}
           {next && <button onClick={() => run(() => loadEvents(next))}>さらに表示</button>}
         </section>)}
-        {screen === 'mine' && <section><h2>自分の取り置き</h2>{reservationList()}</section>}
+        {screen === 'mine' && <section><h2>取り置き</h2>{reservationList()}</section>}
         {screen === 'manage' && <section>
           <h2>公演管理</h2>
           <div className="management-group">
