@@ -59,3 +59,15 @@ Commit the `aidlc/` workspace tree — the record (state, the per-clone audit sh
 - `aidlc/spaces/*/intents/*/.aidlc-*` (the record's `.aidlc-engine/` framework state)
 - harness-local files your harness's shipped `.gitignore` block adds
 <!-- END AI-DLC:agents -->
+
+## Completion criteria for changes
+
+After the last edit, run the local checks relevant to the change. Use the commands in the [PreMergeBuild workflow](.github/workflows/PremergeBuild.yml) for frontend builds and the `verify` job in the [Reservation core workflow](.github/workflows/reservation-core.yml) for tests, lint, type checks, and CDK synthesis. Run `npm ci` in each affected package on first setup or after lockfile changes. If a check fails, fix the cause and rerun the check. Report any checks you could not run and why.
+
+1. Commit the verified changes on a work branch, push it, and open a pull request targeting `main`. Update the existing pull request if one already covers the same change.
+2. Check the required CI results and review feedback for the latest commit. Investigate failures and fix actionable feedback. After each fix, rerun the relevant local checks and push to the same branch.
+3. Continue until required CI passes and all actionable review feedback is addressed. Report the pull request URL, CI results, and review status.
+
+For Devin Review, act on findings posted in GitHub review comments. Leave its review threads for Devin Review to resolve. If it leaves a thread open after the fix or a finding needs a decision, report the thread and its status.
+
+If permissions prevent pushing or opening a pull request, preserve the work branch and commit and report the blocked steps. If CI or a review finding is pending, report the current status and resume verification when the result is available.
