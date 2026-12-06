@@ -44,12 +44,15 @@ describe('the screen API boundary', () => {
     expect(result.statusCode).toBe(500);
     expect(result.body).not.toContain('private upstream detail');
   });
-  it('adds a public-facing title to existing reservations and keeps entries with missing events', async () => {
+  it('adds the event title and date to reservations and keeps entries with missing events', async () => {
     const active = { reservationId: 'r1', eventId: 'e1', reservationName: 'Guest', quantity: 1, state: 'active' };
     const cancelled = { ...active, reservationId: 'r2', state: 'cancelled' };
     const missing = { ...active, reservationId: 'r3', eventId: 'missing' };
     listMyReservations.mockResolvedValue([active, cancelled, missing]);
-    getEvent.mockClear().mockImplementation(async id => id === 'e1' ? { title: '春のライブ', booked: 4 } : undefined);
+    const eventAt = '2027-03-21T09:30:00Z';
+    getEvent.mockClear().mockImplementation(async id =>
+      id === 'e1' ? { title: '春のライブ', eventAt, booked: 4 } : undefined,
+    );
 
     const result = await api({
       method: 'GET', path: '/api/v1/me/reservations', authorization: 'Bearer ' + token,
@@ -59,9 +62,9 @@ describe('the screen API boundary', () => {
     expect(listMyReservations).toHaveBeenCalledWith(participantId);
     expect(getEvent.mock.calls).toEqual([['e1'], ['missing']]);
     expect(JSON.parse(result.body)).toEqual([
-      { ...active, eventTitle: '春のライブ' },
-      { ...cancelled, eventTitle: '春のライブ' },
-      { ...missing, eventTitle: null },
+      { ...active, eventTitle: '春のライブ', eventAt },
+      { ...cancelled, eventTitle: '春のライブ', eventAt },
+      { ...missing, eventTitle: null, eventAt: null },
     ]);
   });
 });

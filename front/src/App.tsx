@@ -15,6 +15,10 @@ let startup: Promise<void> | undefined;
 type Invitation = { invitationId: string; expiresAt: number };
 
 const yen = new Intl.NumberFormat('ja-JP', { style: 'currency', currency: 'JPY' });
+const reservationDateTime = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'Asia/Tokyo', year: 'numeric', month: 'long', day: 'numeric', weekday: 'short',
+  hour: 'numeric', minute: '2-digit', hourCycle: 'h23',
+});
 
 function PriceInput({ price }: { price?: number }) {
   return <label>チケット料金（円）
@@ -133,6 +137,9 @@ function App() {
       const base = operator ? operatorPath + '/' + item.reservationId : '/me/reservations/' + item.reservationId;
       return <li key={item.reservationId}>
         {!operator && <h3>{item.eventTitle ?? '公演名を取得できません'}</h3>}
+        {!operator && item.eventAt && <p className="event-meta">
+          <time dateTime={item.eventAt}>{reservationDateTime.format(new Date(item.eventAt))}</time>（日本時間）
+        </p>}
         <p>{item.reservationName} · {item.quantity}枚{item.state === 'cancelled' ? '（取消済み）' : ''}</p>
         {item.state !== 'cancelled' && <>
           {operator && <form onSubmit={submit(async data => {

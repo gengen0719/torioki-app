@@ -17,6 +17,7 @@ export interface Reservation {
   reservationId: string;
   eventId: string;
   eventTitle?: string | null;
+  eventAt?: string | null;
   reservationName: string;
   quantity: number;
   state: 'active' | 'cancelled';

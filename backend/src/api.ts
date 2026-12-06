@@ -229,13 +229,13 @@ export function createApi({ store, sessions, verifyLine, now, log, shareOrigin: 
         if (!reservationId) {
           const reservations = await store.listMyReservations(actor);
           const eventIds = new Set(reservations.map(item => item.eventId));
-          const titles = new Map(await Promise.all(Array.from(eventIds, async eventId => {
-            const event = await store.getEvent(eventId);
-            return [eventId, event?.title] as const;
-          })));
-          return response(200, reservations.map(item => ({
-            ...item, eventTitle: titles.get(item.eventId) ?? null,
-          })));
+          const events = new Map(await Promise.all(Array.from(eventIds, async eventId =>
+            [eventId, await store.getEvent(eventId)] as const,
+          )));
+          return response(200, reservations.map(item => {
+            const event = events.get(item.eventId);
+            return { ...item, eventTitle: event?.title ?? null, eventAt: event?.eventAt ?? null };
+          }));
         }
         const entry = await store.getMyReservation(actor, reservationId);
         if (!entry) throw notFound();
