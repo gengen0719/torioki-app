@@ -138,7 +138,7 @@ function App() {
       return <li key={item.reservationId}>
         {!operator && <h3>{item.eventTitle ?? '公演名を取得できません'}</h3>}
         {!operator && item.eventAt && <p className="event-meta">
-          <time dateTime={item.eventAt}>{reservationDateTime.format(new Date(item.eventAt))}</time>（日本時間）
+          <time dateTime={item.eventAt}>{reservationDateTime.format(new Date(item.eventAt))}</time>
         </p>}
         <p>{item.reservationName} · {item.quantity}枚{item.state === 'cancelled' ? '（取消済み）' : ''}</p>
         {item.state !== 'cancelled' && <>
@@ -195,7 +195,7 @@ function App() {
             setEvent(undefined); setTarget({ kind: 'home' }); await loadEvents();
           })}>‹ 公演一覧へ</button>
           <h2>{event.title}</h2>
-          <p className="event-meta">{event.venue} · <time dateTime={event.eventAt}>{new Date(event.eventAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}</time>（日本時間）</p>
+          <p className="event-meta">{event.venue} · <time dateTime={event.eventAt}>{new Date(event.eventAt).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}</time></p>
           <p className="event-meta">チケット料金（1枚） {yen.format(event.price)}</p>
           <p className={event.canReserve ? "availability availability-open" : "availability"}>{event.canReserve ? `受付中 · 残り${event.remainingQuantity}枚` : errors[event.unavailableReason ?? ''] ?? '現在は申し込めません。'}</p>
           <button className="button-secondary" onClick={() => run(async () => {
@@ -278,7 +278,7 @@ function App() {
                 setManagedEvents((await api.request<LiveEvent[]>(eventsPath)).data);
               })}>
                 <label>公演名 <input name="title" required /></label><label>会場 <input name="venue" required /></label>
-                <label>公演日時（日本時間） <input name="eventAt" type="datetime-local" required /></label>
+                <label>公演日時 <input name="eventAt" type="datetime-local" required /></label>
                 <label>締切日 <input name="deadline" type="date" required /></label>
                 <label>上限枚数 <input name="capacity" type="number" min="1" required /></label>
                 <PriceInput />
