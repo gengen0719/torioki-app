@@ -53,6 +53,10 @@
   border: 0;
 }
 
+.reservation-app .swipe-menu {
+  touch-action: pan-y pinch-zoom;
+}
+
 .reservation-app nav,
 .reservation-app form {
   display: flex;
