@@ -16,7 +16,8 @@
 .app-content {
   width: min(100%, 58rem);
   margin-inline: auto;
-  padding-inline: var(--gutter);
+  padding-left: max(var(--gutter), env(safe-area-inset-left));
+  padding-right: max(var(--gutter), env(safe-area-inset-right));
 }
 
 .app-header-inner {
@@ -24,6 +25,7 @@
   align-items: center;
   gap: .8rem;
   padding-block: 1.15rem;
+  padding-top: calc(1.15rem + env(safe-area-inset-top));
 }
 
 .brand-mark {
@@ -52,7 +54,9 @@
 .reservation-app h3 { font-size: 1.1rem; margin-bottom: .8rem; }
 .reservation-app h4 { font-size: .95rem; margin: 1rem 0 .65rem; }
 
-.app-content { padding-block: clamp(1.25rem, 5vw, 3rem) 3rem; }
+.app-content { padding-block: clamp(1.25rem, 5vw, 3rem) calc(3rem + env(safe-area-inset-bottom)); }
+
+.app-toolbar { margin-bottom: 1.25rem; }
 
 .app-status {
   margin: 0 0 1rem;
@@ -73,6 +77,8 @@
   overflow: hidden;
 }
 
+.app-toolbar .app-status { margin: .5rem 0 0; }
+
 .reservation-app fieldset { padding: 0; margin: 0; min-width: 0; border: 0; }
 .reservation-app .swipe-menu { touch-action: pan-y pinch-zoom; }
 
@@ -81,7 +87,6 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: .3rem;
   padding: .35rem;
-  margin-bottom: 1.25rem;
   border: 1px solid var(--border);
   border-radius: 1rem;
   background: white;
@@ -136,8 +141,18 @@
 }
 
 .reservation-app section > h2 { margin-bottom: 1.15rem; }
-.reservation-app section section { margin-top: 1rem; background: #faf9fd; box-shadow: none; }
 .reservation-app .back-button { margin-bottom: 1rem; }
+
+.section-heading,
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .65rem;
+}
+
+.section-heading { justify-content: space-between; margin-bottom: .85rem; }
+.reservation-app .section-heading h3 { margin: 0; }
 
 .event-meta { color: var(--ink-muted); margin: -.5rem 0 1rem; }
 
@@ -237,13 +252,46 @@
   font-weight: 400;
 }
 
+.reservation-app input[type="date"],
+.reservation-app input[type="datetime-local"] {
+  display: block;
+  max-width: 100%;
+  text-align: start;
+}
+
 .management-group + .management-group,
-.band-picker,
 .band-picker + .management-group {
   margin-top: 1.5rem;
   padding-top: 1.5rem;
   border-top: 1px solid var(--border);
 }
+
+.action-row + .management-group { margin-top: 1.25rem; }
+
+.management-panel { margin-top: .85rem; }
+
+.management-panel + .management-panel,
+.band-picker + .management-panel {
+  margin-top: .5rem;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.management-panel > summary {
+  min-height: 2.75rem;
+  padding: .6rem .75rem;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  background: #faf8fe;
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.panel-body,
+.panel-body > .share-link { margin-top: .75rem; }
+.share-link label { margin-top: .5rem; }
+.share-link span:not(:empty) { display: block; margin-top: .35rem; }
 
 .record-list { margin-top: .8rem; }
 
@@ -258,4 +306,22 @@
 .record-list form { margin-bottom: .65rem; }
 .record-list li > span { display: block; margin-bottom: .55rem; }
 
-.reservation-app section > button + a { display: block; margin-top: .75rem; }
+@media (max-width: 40rem) {
+  .app-header-inner { padding-bottom: .7rem; padding-top: calc(.7rem + env(safe-area-inset-top)); }
+  .app-content { padding-top: .75rem; }
+  .reservation-app form { grid-template-columns: minmax(0, 1fr); }
+  .reservation-app section { padding: .9rem; }
+  .app-nav button { font-size: .875rem; }
+}
+
+@media (max-width: 40rem) and (min-height: 28rem) {
+  :root { scroll-padding-top: 8rem; }
+
+  .app-toolbar {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    padding-block: calc(.35rem + env(safe-area-inset-top)) .35rem;
+    background: #f5f4f9;
+  }
+}
