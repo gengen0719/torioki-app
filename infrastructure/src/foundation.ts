@@ -21,6 +21,7 @@ export function createFoundationStack(app: App, props: FoundationProps) {
   const artifactBucket = new s3.Bucket(stack, 'Artifacts', {
     blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
     encryption: s3.BucketEncryption.S3_MANAGED,
+    versioned: true,
     enforceSSL: true,
     removalPolicy: RemovalPolicy.RETAIN,
   });
