@@ -1,5 +1,21 @@
 # torioki-app
 
+## SonarCloud
+
+SonarQube Cloud（sonarcloud.io）で GitHub リポジトリからプロジェクトをインポートし、PR に結果を表示できるように連携します。プロジェクトの **Administration → Analysis Method** では Automatic Analysis を無効にし、GitHub Actions による解析を使います。
+
+GitHub リポジトリの **Settings → Secrets and variables → Actions** に次の値を登録します。
+
+| 種別 | 名前 | 値 |
+| --- | --- | --- |
+| Variables | `SONAR_ORGANIZATION` | SonarCloud の Organization Key |
+| Variables | `SONAR_PROJECT_KEY` | SonarCloud の Project Key |
+| Secrets | `SONAR_TOKEN` | 対象プロジェクトの解析権限があるトークン |
+
+- **プレマージ** — 同じリポジトリから `main` に向けた PR の新規コードを解析します。結果と Quality Gate は SonarCloud の GitHub 連携を通じて PR に表示されます。GitHub が Actions の Secret を渡さない fork・Dependabot の PR は解析対象外です。
+- **ポストマージ** — `main` への push ごとに、フロントエンド・バックエンド・インフラのソースを解析し、既存のバックエンドテストが出力する LCOV を取り込みます。SonarCloud のカバレッジ集計はバックエンドが対象です。
+- **初回解析・再実行** — ワークフローを `main` に反映した後、`main` への push または **Actions → SonarCloud → Run workflow** で `main` の解析を行います。最初の `main` の解析が SonarCloud に反映されてから PR 解析を確認します。
+
 ## Staging デプロイ
 
 ### 1. AWS のデプロイ基盤を作る
@@ -49,7 +65,7 @@ bash infrastructure/scripts/setup-staging.sh
 
 ### Codex Cloud から staging を参照する
 
-取り置きアプリの Codex Cloud 環境用に、**Advanced → OIDC** で AWS 接続を用意し、その接続 ID（`oic_...`）を控えます。OIDC の Subject はその接続 ID に完全一致し、Audience は `sts.amazonaws.com` です。[Codex Cloud の OIDC 設定](https://learn.chatgpt.com/docs/environments/cloud-environments#access-cloud-resources-with-oidc)
+取り置きアプリの Codex Cloud 環境用に、**Advanced → OIDC** で AWS 接続を作成します。Role ARN 欄には `arn:aws:iam::<ステージングの12桁AWSアカウントID>:role/torioki-codex-staging-read-only` を入力します。ロール名は CDK で固定しているため、デプロイ前に ARN を組み立てられます。接続を保存して発行された接続 ID（`oic_...`）を控えます。OIDC の Subject はその接続 ID に完全一致し、Audience は `sts.amazonaws.com` です。[Codex Cloud の OIDC 設定](https://learn.chatgpt.com/docs/environments/cloud-environments#access-cloud-resources-with-oidc)
 
 ステージングと同じ AWS アカウントに管理用プロファイルで接続し、専用の CDK スタックをデプロイします。IAM に `auth.openai.com` の OIDC プロバイダーがある場合（同じアカウントでお手伝いカレンダーが管理している場合など）は、Audience に `sts.amazonaws.com` が含まれることを確認し、`existing` を指定します。プロバイダーがない場合は `create` を指定します。更新時も同じモードを指定します。
 
@@ -63,7 +79,7 @@ npm exec -- cdk deploy ToriokiStagingCodexAccess \
   --parameters CodexOidcProviderMode=existing
 ```
 
-`oic_REPLACE_ME` は実際の接続 ID に置き換えます。出力 `CodexStagingReadOnlyRoleArn` を AWS 接続の Role ARN に設定し、取り置きアプリの Codex Cloud 環境に接続を追加して公開します。制限付きネットワークでは、利用する AWS API のエンドポイント（東京の STS、CloudWatch Logs、CloudFormation、DynamoDB、Lambda）を許可します。
+`oic_REPLACE_ME` は実際の接続 ID に置き換えます。出力 `CodexStagingReadOnlyRoleArn` が AWS 接続に入力した ARN と一致することを確認し、取り置きアプリの Codex Cloud 環境に接続を追加して公開します。制限付きネットワークでは、利用する AWS API のエンドポイント（東京の STS、CloudWatch Logs、CloudFormation、DynamoDB、Lambda）を許可します。
 
 新しいタスクで AWS CLI を使って参照を確認します。複数の AWS 接続を使う場合は対象の接続エイリアスを `AWS_PROFILE` に指定してください。
 

@@ -4,6 +4,7 @@ export interface LiveEvent {
   bandId: string;
   title: string;
   venue: string;
+  price: number;
   eventAt: string;
   reservationDeadlineDate: string;
   publicationState: string;
@@ -15,12 +16,15 @@ export interface LiveEvent {
 export interface Reservation {
   reservationId: string;
   eventId: string;
+  eventTitle?: string | null;
+  eventAt?: string | null;
   reservationName: string;
   quantity: number;
   state: 'active' | 'cancelled';
 }
 
 export const errors: Record<string, string> = {
+  INVALID_PRICE: 'チケット料金は必須です。0円以上の整数で入力してください。',
   CAPACITY_EXCEEDED: '残り枚数が足りません。',
   DEADLINE_PASSED: '受付は終了しました。',
   DUPLICATE_RESERVATION: '申し込み済みです。',

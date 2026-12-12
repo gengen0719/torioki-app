@@ -35,7 +35,7 @@ describe.skipIf(!process.env.DYNAMODB_LOCAL_ENDPOINT)('DynamoDB reservation tran
     const event: LiveEvent = {
       eventId: randomUUID(), bandId: randomUUID(), title: 'Live', venue: 'Hall',
       eventAt: '2027-03-21T03:00:00Z', reservationDeadlineDate: '2027-03-20',
-      revision: 1, booked: 0, capacity, publicationState: 'published',
+      revision: 1, booked: 0, capacity, price: 1500, publicationState: 'published',
     };
     await store.resolveParticipant(owner, 'line-' + owner);
     await store.createBand(owner, { bandId: event.bandId, displayName: 'Band' });
@@ -97,7 +97,7 @@ describe.skipIf(!process.env.DYNAMODB_LOCAL_ENDPOINT)('DynamoDB reservation tran
     const route = '/bands/' + band.bandId + '/events';
     const draft = await call('POST', route, operator, {
       title: 'Live', venue: 'Hall', eventAt: '2027-03-21T03:00:00Z',
-      reservationDeadlineDate: '2027-03-20', capacity: 2,
+      reservationDeadlineDate: '2027-03-20', capacity: 2, price: 1500,
     });
     expect(draft.status).toBe(201);
     const eventId = draft.data.eventId;
@@ -113,7 +113,9 @@ describe.skipIf(!process.env.DYNAMODB_LOCAL_ENDPOINT)('DynamoDB reservation tran
     const reservation = await call('POST', eventRoute + '/reservations', guest, input);
     expect(reservation.status).toBe(201);
     expect((await call('GET', eventRoute, guest)).data.hasActiveReservation).toBe(true);
-    expect((await call('GET', '/me/reservations', guest)).data).toEqual([reservation.data]);
+    expect((await call('GET', '/me/reservations', guest)).data).toEqual([
+      { ...reservation.data, eventTitle: 'Live', eventAt: draft.data.eventAt },
+    ]);
     expect((await call('GET', '/me/reservations/' + reservation.data.reservationId, guest)).data).toEqual(reservation.data);
     expect((await call('GET', '/me/reservations/' + reservation.data.reservationId, operator)).status).toBe(404);
     expect((await call('GET', managed + '/reservations', operator)).data).toEqual([reservation.data]);
