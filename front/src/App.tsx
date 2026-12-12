@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent, ReactNode, TouchEvent } from 'react';
 import liff from '@line/liff';
 import { launchTarget, reservationEntryUrl } from './navigation';
 import { errors, reservationApi } from './reservation-api';
@@ -13,6 +13,8 @@ const origin = import.meta.env.VITE_TORIOKI_API_ORIGIN;
 const api = reservationApi(origin || window.location.origin);
 let startup: Promise<void> | undefined;
 type Invitation = { invitationId: string; expiresAt: number };
+const menuOrder = ['events', 'mine', 'manage'] as const;
+type Screen = typeof menuOrder[number];
 
 const yen = new Intl.NumberFormat('ja-JP', { style: 'currency', currency: 'JPY' });
 const reservationDateTime = new Intl.DateTimeFormat('ja-JP', {
@@ -46,7 +48,8 @@ function App() {
   const [managedEvents, setManagedEvents] = useState<LiveEvent[]>([]);
   const [event, setEvent] = useState<LiveEvent>();
   const [reservationResults, setReservationResults] = useState<ScopedResults<Reservation[]>>();
-  const [screen, setScreen] = useState<'events' | 'mine' | 'manage'>('events');
+  const [screen, setScreen] = useState<Screen>('events');
+  const swipeStart = useRef<{ x: number; y: number; screen: Screen } | null>(null);
   const [managedBand, setManagedBand] = useState('');
   const [managedEvent, setManagedEvent] = useState<LiveEvent>();
   const [invite, setInvite] = useState<Invitation & { inviteUrl: string }>();
@@ -99,6 +102,35 @@ function App() {
     setReservationResults(undefined);
     const { data } = await api.request<Reservation[]>(path);
     setReservationResults({ path, data });
+  }
+  function selectScreen(nextScreen: Screen) {
+    setEvent(undefined);
+    setTarget({ kind: 'home' });
+    setScreen(nextScreen);
+    if (nextScreen === 'events') run(() => loadEvents());
+    if (nextScreen === 'mine') run(() => refreshReservations('/me/reservations'));
+  }
+
+  const canSwipe = target.kind === 'home' && !event && !busy;
+
+  function startSwipe(touchEvent: TouchEvent<HTMLFieldSetElement>) {
+    swipeStart.current = null;
+    if (!canSwipe || touchEvent.touches.length !== 1) return;
+    if (touchEvent.target instanceof Element && touchEvent.target.closest('input, select, textarea')) return;
+    const touch = touchEvent.touches[0];
+    swipeStart.current = { x: touch.clientX, y: touch.clientY, screen };
+  }
+
+  function finishSwipe(touchEvent: TouchEvent<HTMLFieldSetElement>) {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    if (!canSwipe || !start || start.screen !== screen || touchEvent.touches.length !== 0) return;
+    const touch = touchEvent.changedTouches[0];
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const nextScreen = menuOrder[menuOrder.indexOf(screen) + (dx < 0 ? 1 : -1)];
+    if (nextScreen) selectScreen(nextScreen);
   }
   async function refreshInvitations(path: string) {
     setInvitationResults(undefined);
@@ -167,17 +199,17 @@ function App() {
     </header>
     <div className="app-content">
       <p className="app-status" role="status">{statusMessage}</p>
-      {ready && <fieldset disabled={busy}>
+      {ready && <fieldset
+        disabled={busy}
+        className={canSwipe ? 'swipe-menu' : undefined}
+        onTouchStart={startSwipe}
+        onTouchEnd={finishSwipe}
+        onTouchCancel={() => { swipeStart.current = null; }}
+      >
         <nav className="app-nav" aria-label="メニュー">
-          <button aria-current={activeScreen === 'events' ? 'page' : undefined} onClick={() => run(async () => {
-            setEvent(undefined); setTarget({ kind: 'home' }); setScreen('events'); await loadEvents();
-          })}>公演を探す</button>
-          <button aria-current={activeScreen === 'mine' ? 'page' : undefined} onClick={() => run(async () => {
-            setEvent(undefined); setTarget({ kind: 'home' }); setScreen('mine'); await refreshReservations('/me/reservations');
-          })}>取り置き</button>
-          <button aria-current={activeScreen === 'manage' ? 'page' : undefined} onClick={() => {
-            setEvent(undefined); setTarget({ kind: 'home' }); setScreen('manage');
-          }}>{bands.length ? '公演を管理' : 'バンドを登録'}</button>
+          <button aria-current={activeScreen === 'events' ? 'page' : undefined} onClick={() => selectScreen('events')}>公演を探す</button>
+          <button aria-current={activeScreen === 'mine' ? 'page' : undefined} onClick={() => selectScreen('mine')}>取り置き</button>
+          <button aria-current={activeScreen === 'manage' ? 'page' : undefined} onClick={() => selectScreen('manage')}>{bands.length ? '公演を管理' : 'バンドを登録'}</button>
         </nav>
         {target.kind === 'invite' && <section>
           <h2>バンド運営への招待</h2>

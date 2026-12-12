@@ -74,6 +74,7 @@
 }
 
 .reservation-app fieldset { padding: 0; margin: 0; min-width: 0; border: 0; }
+.reservation-app .swipe-menu { touch-action: pan-y pinch-zoom; }
 
 .app-nav {
   display: grid;
