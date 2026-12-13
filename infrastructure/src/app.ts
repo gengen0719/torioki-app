@@ -1,5 +1,7 @@
+import { createMonitoringAccessStack } from './monitoring-access.js';
 import { App, Tags } from 'aws-cdk-lib';
 import { createCodexStagingAccessStack } from './codex-staging-access.js';
+import { createMonitoringStacks } from './monitoring.js';
 import { createFoundationStack } from './foundation.js';
 import { createStagingStack } from './staging.js';
 
@@ -18,3 +20,5 @@ createStagingStack(app, {
   shareOrigin: process.env.TORIOKI_SHARE_ORIGIN,
 });
 createCodexStagingAccessStack(app, account);
+createMonitoringStacks(app, account);
+createMonitoringAccessStack(app, account);

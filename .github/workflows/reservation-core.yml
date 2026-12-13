@@ -161,3 +161,8 @@ jobs:
           aws cloudfront wait invalidation-completed --distribution-id "$distribution" --id "$invalidation"
           curl --fail --silent --show-error "$frontend_origin/" --output /dev/null
           curl --fail --silent --show-error "$frontend_origin/events/smoke-test" --output /dev/null
+      - if: steps.check-main.outputs.current == 'true'
+        name: Deploy staging alarms (first run needs AWS approval)
+        env:
+          TORIOKI_DEPLOY_ROLE: ${{ vars.TORIOKI_DEPLOY_ROLE }}
+        run: bash infrastructure/scripts/deploy-monitoring.sh
