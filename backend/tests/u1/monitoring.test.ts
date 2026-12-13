@@ -36,6 +36,18 @@ describe('staging monitoring', () => {
     expect(alarm.Properties.Metrics).toContainEqual(expect.objectContaining({ Expression: 'IF(requests >= 20, rate, 0)' }));
   });
 
+  it('encrypts each topic and grants CloudWatch access only for that topic', () => {
+    for (const { template, region } of [tokyo, edge]) {
+      const [[id, key]] = Object.entries(template.findResources('AWS::KMS::Key'));
+      expect(key.Properties.EnableKeyRotation).toBe(true);
+      template.hasResourceProperties('AWS::SNS::Topic', { KmsMasterKeyId: { 'Fn::GetAtt': [id, 'Arn'] } });
+      const grant = key.Properties.KeyPolicy.Statement.find((s: any) => s.Principal.Service === 'cloudwatch.amazonaws.com');
+      expect(grant.Action).toEqual(['kms:Decrypt', 'kms:GenerateDataKey*']);
+      expect(JSON.stringify(grant.Condition.StringEquals['kms:EncryptionContext:aws:sns:topicArn']))
+        .toContain(':sns:' + region + ':123456789012:torioki-staging-alerts');
+    }
+  });
+
   it('routes alarms to their local topic and tolerates idle periods', () => {
     for (const stack of [tokyo, edge]) {
       const template = stack.template;
@@ -60,14 +72,22 @@ it('keeps IAM approval separate and limits each staging role to its monitoring r
   const resources = (policy: typeof DeployPolicy, service: string) =>
     policy.Properties.PolicyDocument.Statement.flatMap((statement: { Action: string[]; Resource: unknown[] }) => {
       for (const action of statement.Action) expect(action).toMatch(new RegExp('^(' + service + '):[A-Za-z]+$'));
-      return statement.Resource.map(arn => JSON.stringify(arn));
+      return [statement.Resource].flat().map(arn => JSON.stringify(arn));
     });
   expect(resources(DeployPolicy, 'cloudformation')).toEqual([
     expect.stringContaining(':ap-northeast-1:123456789012:stack/ToriokiStagingMonitoring/*'),
     expect.stringContaining(':us-east-1:123456789012:stack/ToriokiStagingEdgeMonitoring/*'),
   ]);
-  expect(resources(ExecutionPolicy, 'cloudwatch|sns')).toEqual([
+  expect(ExecutionPolicy.Properties.PolicyDocument.Statement[2]).toMatchObject({
+    Action: ['kms:CreateKey', 'kms:TagResource'], Resource: '*',
+    Condition: { StringEquals: {
+      'aws:RequestedRegion': ['ap-northeast-1', 'us-east-1'],
+      'aws:RequestTag/Purpose': 'torioki-staging-alerts',
+    } },
+  });
+  expect(resources(ExecutionPolicy, 'cloudwatch|sns|kms')).toEqual([
     ...['ap-northeast-1', 'us-east-1'].map(region => expect.stringContaining(':' + region + ':123456789012:alarm:torioki-staging-*')),
     ...['ap-northeast-1', 'us-east-1'].map(region => expect.stringContaining(':' + region + ':123456789012:torioki-staging-alerts')),
+    JSON.stringify('*'),
   ]);
 });

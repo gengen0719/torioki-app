@@ -41,6 +41,15 @@ export function createMonitoringAccessStack(app: App, account: string) {
       resources: targets.map(({ region }) =>
         stack.formatArn({ service: 'sns', region, resource: 'torioki-staging-alerts' })),
     }),
+    // CreateKey has no existing resource ARN. Subsequent management is granted by each key policy.
+    new iam.PolicyStatement({
+      actions: ['kms:CreateKey', 'kms:TagResource'],
+      resources: ['*'],
+      conditions: { StringEquals: {
+        'aws:RequestedRegion': targets.map(target => target.region),
+        'aws:RequestTag/Purpose': 'torioki-staging-alerts',
+      } },
+    }),
   ]);
   // The workflow polls DescribeStacks, so release that permission last.
   deploy.addResourceDependency(execution);

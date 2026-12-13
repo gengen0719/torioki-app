@@ -62,9 +62,10 @@ deploy_monitoring() {
   mapfile -t deploy_tags <<< "$tags"
   aws cloudformation deploy --region "$region" --stack-name "$stack" \
     --role-arn "$TORIOKI_EXECUTION_ROLE" --tags "${deploy_tags[@]}" \
-    --template-file "cdk.out/$stack.template.json" --no-fail-on-empty-changeset "$@"
+    --template-file "cdk.out/$stack.template.json" --no-fail-on-empty-changeset \
+    --parameter-overrides "ExecutionRoleArn=$TORIOKI_EXECUTION_ROLE" "$@"
   aws cloudformation describe-stacks --region "$region" --stack-name "$stack" \
     --query 'Stacks[0].[StackStatus,Outputs]' --output json
 }
 deploy_monitoring ap-northeast-1 ToriokiStagingMonitoring
-deploy_monitoring us-east-1 ToriokiStagingEdgeMonitoring --parameter-overrides "DistributionId=$distribution"
+deploy_monitoring us-east-1 ToriokiStagingEdgeMonitoring "DistributionId=$distribution"

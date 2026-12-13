@@ -1,7 +1,7 @@
 import { Template } from 'aws-cdk-lib/assertions';
 import {
-  App, ArnFormat, BootstraplessSynthesizer, CfnOutput, CfnParameter, Duration, Stack,
-  aws_cloudwatch as cw, aws_iam as iam, aws_sns as sns,
+  App, ArnFormat, BootstraplessSynthesizer, CfnOutput, CfnParameter, Duration, RemovalPolicy, Stack, Tags,
+  aws_cloudwatch as cw, aws_iam as iam, aws_kms as kms, aws_sns as sns,
 } from 'aws-cdk-lib';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
 import { stageRegion, stagingApiName, stagingDataName } from './staging.js';
@@ -13,7 +13,29 @@ function monitoringStack(app: App, account: string, name: string, region: string
     env: { account, region },
     synthesizer: new BootstraplessSynthesizer(),
   });
-  const topic = new sns.Topic(stack, 'Alerts', { topicName: 'torioki-staging-alerts', enforceSSL: true });
+  const topicName = 'torioki-staging-alerts';
+  const executionRole = new CfnParameter(stack, 'ExecutionRoleArn', { type: 'String' });
+  // CloudWatch needs an explicit grant on a customer managed key for encrypted SNS.
+  const masterKey = new kms.Key(stack, 'AlertKey', {
+    description: name + ' SNS alerts', enableKeyRotation: true, removalPolicy: RemovalPolicy.DESTROY,
+  });
+  Tags.of(masterKey).add('Purpose', topicName);
+  masterKey.addToResourcePolicy(new iam.PolicyStatement({
+    principals: [new iam.ArnPrincipal(executionRole.valueAsString)],
+    actions: ['kms:DescribeKey', 'kms:GetKeyPolicy', 'kms:PutKeyPolicy', 'kms:GetKeyRotationStatus',
+      'kms:EnableKeyRotation', 'kms:ListResourceTags', 'kms:TagResource', 'kms:UntagResource',
+      'kms:ScheduleKeyDeletion', 'kms:UpdateKeyDescription'],
+    resources: ['*'],
+  }));
+  masterKey.addToResourcePolicy(new iam.PolicyStatement({
+    principals: [new iam.ServicePrincipal('cloudwatch.amazonaws.com')],
+    actions: ['kms:Decrypt', 'kms:GenerateDataKey*'],
+    resources: ['*'],
+    conditions: { StringEquals: {
+      'kms:EncryptionContext:aws:sns:topicArn': stack.formatArn({ service: 'sns', resource: topicName }),
+    } },
+  }));
+  const topic = new sns.Topic(stack, 'Alerts', { topicName, enforceSSL: true, masterKey });
   topic.addToResourcePolicy(new iam.PolicyStatement({
     principals: [new iam.ServicePrincipal('cloudwatch.amazonaws.com')],
     actions: ['sns:Publish'],
