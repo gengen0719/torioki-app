@@ -12,8 +12,9 @@ if [[ "$account" != "$TORIOKI_AWS_ACCOUNT" ]]; then
   echo 'AWS account does not match TORIOKI_AWS_ACCOUNT.' >&2
   exit 1
 fi
-distribution=$(aws cloudformation describe-stacks --stack-name ToriokiStaging \
-  --query "Stacks[0].Outputs[?OutputKey=='FrontendDistributionId'].OutputValue | [0]" --output text)
+outputs=$(aws cloudformation describe-stacks --stack-name ToriokiStaging \
+  --query 'Stacks[0].Outputs' --output json | jq -e 'map({key: .OutputKey, value: .OutputValue}) | from_entries')
+distribution=$(jq -r '.FrontendDistributionId' <<< "$outputs")
 if [[ ! "$distribution" =~ ^[A-Z0-9]+$ ]]; then
   echo 'Missing staging CloudFront distribution ID.' >&2
   exit 1
@@ -35,11 +36,22 @@ has_access() {
 }
 
 if ! has_access; then
-  : "${TORIOKI_DEPLOY_ROLE:?}" "${TORIOKI_ARTIFACT_BUCKET:?}" "${GITHUB_STEP_SUMMARY:?}"
-  key="torioki/staging/monitoring-access-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
-  aws s3api put-object --bucket "$TORIOKI_ARTIFACT_BUCKET" --key "$key" --if-none-match '*' \
-    --body cdk.out/ToriokiStagingMonitoringAccess.template.json >/dev/null
-  template="https://$TORIOKI_ARTIFACT_BUCKET.s3.ap-northeast-1.amazonaws.com/$key"
+  : "${TORIOKI_DEPLOY_ROLE:?}" "${GITHUB_STEP_SUMMARY:?}"
+  bucket=$(jq -r '.FrontendBucket' <<< "$outputs")
+  prefix=$(jq -r '.MonitoringApprovalPrefix' <<< "$outputs")
+  if [[ "$bucket" != "torioki-staging-web-$account" || "$prefix" != '_monitoring-approval/' ]]; then
+    echo 'Missing private monitoring approval location in ToriokiStaging.' >&2
+    exit 1
+  fi
+  key="${prefix}$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+  # Pin the version returned by this exact write. A separate lookup could race another writer.
+  upload=$(aws s3api put-object --bucket "$bucket" --key "$key" --if-none-match '*' \
+    --body cdk.out/ToriokiStagingMonitoringAccess.template.json --output json)
+  version=$(jq -er '.VersionId | select(type == "string" and length > 0 and . != "null") | @uri' <<< "$upload") || {
+    echo '::error::S3 did not return a version ID. Refusing to publish a mutable approval link.'
+    exit 1
+  }
+  template="https://$bucket.s3.ap-northeast-1.amazonaws.com/$key?versionId=$version"
   approval=$(jq -rn --arg url "$template" --arg deploy "${TORIOKI_DEPLOY_ROLE##*/}" \
     --arg execution "${TORIOKI_EXECUTION_ROLE##*/}" '
     "https://ap-northeast-1.console.aws.amazon.com/cloudformation/home?region=ap-northeast-1#/stacks/quickcreate?stackName=ToriokiStagingMonitoringAccess&templateURL=\($url|@uri)&param_DeployRoleName=\($deploy|@uri)&param_ExecutionRoleName=\($execution|@uri)"')

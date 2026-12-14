@@ -15,6 +15,16 @@ describe('Tokyo staging stack', () => {
     expect(find('AWS::DynamoDB::Table')).not.toHaveProperty('PointInTimeRecoverySpecification');
     expect(find('AWS::DynamoDB::Table')).not.toHaveProperty('TimeToLiveSpecification');
   });
+  it('versions approval templates and denies CloudFront access to every version', () => {
+    expect(find('AWS::S3::Bucket').VersioningConfiguration).toEqual({ Status: 'Enabled' });
+    const prefix = template.Outputs.MonitoringApprovalPrefix.Value;
+    expect(prefix).toBe('_monitoring-approval/');
+    expect(find('AWS::S3::BucketPolicy').PolicyDocument.Statement).toContainEqual(expect.objectContaining({
+      Effect: 'Deny', Principal: { Service: 'cloudfront.amazonaws.com' },
+      Action: ['s3:GetObject', 's3:GetObjectVersion'],
+      Resource: { 'Fn::Join': ['', [expect.anything(), '/' + prefix + '*']] },
+    }));
+  });
   it('limits the session key parameter grant to the stage-specific name', () => {
     const serialized = JSON.stringify(template);
     expect(serialized).toContain('parameter/torioki/staging/session-key');

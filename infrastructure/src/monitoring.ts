@@ -27,14 +27,19 @@ function monitoringStack(app: App, account: string, name: string, region: string
       'kms:ScheduleKeyDeletion', 'kms:UpdateKeyDescription'],
     resources: ['*'],
   }));
-  masterKey.addToResourcePolicy(new iam.PolicyStatement({
-    principals: [new iam.ServicePrincipal('cloudwatch.amazonaws.com')],
-    actions: ['kms:Decrypt', 'kms:GenerateDataKey*'],
-    resources: ['*'],
-    conditions: { StringEquals: {
-      'kms:EncryptionContext:aws:sns:topicArn': stack.formatArn({ service: 'sns', resource: topicName }),
-    } },
-  }));
+  // Construct the ARN without a topic reference to avoid a key/topic dependency cycle.
+  const topicArn = stack.formatArn({ service: 'sns', resource: topicName });
+  for (const [service, generate] of [
+    ['cloudwatch.amazonaws.com', 'kms:GenerateDataKey*'],
+    ['sns.amazonaws.com', 'kms:GenerateDataKey'],
+  ]) {
+    masterKey.addToResourcePolicy(new iam.PolicyStatement({
+      principals: [new iam.ServicePrincipal(service)],
+      actions: ['kms:Decrypt', generate],
+      resources: ['*'],
+      conditions: { StringEquals: { 'kms:EncryptionContext:aws:sns:topicArn': topicArn } },
+    }));
+  }
   const topic = new sns.Topic(stack, 'Alerts', { topicName, enforceSSL: true, masterKey });
   topic.addToResourcePolicy(new iam.PolicyStatement({
     principals: [new iam.ServicePrincipal('cloudwatch.amazonaws.com')],

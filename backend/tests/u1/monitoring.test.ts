@@ -36,15 +36,21 @@ describe('staging monitoring', () => {
     expect(alarm.Properties.Metrics).toContainEqual(expect.objectContaining({ Expression: 'IF(requests >= 20, rate, 0)' }));
   });
 
-  it('encrypts each topic and grants CloudWatch access only for that topic', () => {
+  it('encrypts each topic and limits CloudWatch and SNS key use to that topic', () => {
     for (const { template, region } of [tokyo, edge]) {
       const [[id, key]] = Object.entries(template.findResources('AWS::KMS::Key'));
       expect(key.Properties.EnableKeyRotation).toBe(true);
       template.hasResourceProperties('AWS::SNS::Topic', { KmsMasterKeyId: { 'Fn::GetAtt': [id, 'Arn'] } });
-      const grant = key.Properties.KeyPolicy.Statement.find((s: any) => s.Principal.Service === 'cloudwatch.amazonaws.com');
-      expect(grant.Action).toEqual(['kms:Decrypt', 'kms:GenerateDataKey*']);
-      expect(JSON.stringify(grant.Condition.StringEquals['kms:EncryptionContext:aws:sns:topicArn']))
-        .toContain(':sns:' + region + ':123456789012:torioki-staging-alerts');
+      for (const [service, generate] of [
+        ['cloudwatch.amazonaws.com', 'kms:GenerateDataKey*'],
+        ['sns.amazonaws.com', 'kms:GenerateDataKey'],
+      ]) {
+        const grant = key.Properties.KeyPolicy.Statement.find((s: any) => s.Principal.Service === service);
+        expect(grant).toMatchObject({ Effect: 'Allow', Action: ['kms:Decrypt', generate] });
+        expect(grant.Condition.StringEquals['kms:EncryptionContext:aws:sns:topicArn']).toEqual({
+          'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' }, ':sns:' + region + ':123456789012:torioki-staging-alerts']],
+        });
+      }
     }
   });
 

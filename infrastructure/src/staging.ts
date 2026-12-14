@@ -30,12 +30,25 @@ export function createStagingStack(app: App, props: StageProps) {
   const artifactBucketName = new CfnParameter(stack, 'ArtifactBucket', { type: 'String' });
   const artifactKey = new CfnParameter(stack, 'ArtifactKey', { type: 'String' });
   const artifactBucket = s3.Bucket.fromBucketName(stack, 'ArtifactStore', artifactBucketName.valueAsString);
+  // This bucket is updated by the staging workflow, unlike the bootstrap artifact store.
+  const approvalPrefix = '_monitoring-approval/';
   const frontendBucket = new s3.Bucket(stack, 'Frontend', {
     bucketName: 'torioki-staging-web-' + props.account,
     blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
     encryption: s3.BucketEncryption.S3_MANAGED,
     enforceSSL: true,
+    versioned: true,
+    lifecycleRules: [{
+      prefix: approvalPrefix, expiration: Duration.days(7), noncurrentVersionExpiration: Duration.days(1),
+    }],
   });
+  frontendBucket.addToResourcePolicy(new iam.PolicyStatement({
+    effect: iam.Effect.DENY,
+    principals: [new iam.ServicePrincipal('cloudfront.amazonaws.com')],
+    actions: ['s3:GetObject', 's3:GetObjectVersion'],
+    resources: [frontendBucket.arnForObjects(approvalPrefix + '*')],
+  }));
+  new CfnOutput(stack, 'MonitoringApprovalPrefix', { value: approvalPrefix });
   const table = new dynamo.Table(stack, 'Data', {
     tableName: stagingDataName,
     partitionKey: { name: 'pk', type: dynamo.AttributeType.STRING },

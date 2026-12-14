@@ -143,13 +143,14 @@ API は例外を捕捉して 500 を返す場合があるので、実行エラ�
 
 ### 反映と確認
 
-初回だけ、**Reservation core → deploy-staging → Deploy staging alarms** の通知またはジョブの Summary に表示される **Approve staging monitoring IAM policies** を開きます。ステージングアカウントで非公開の成果物を読み、CloudFormation でロールのポリシーを管理できる担当者が操作します。
+初回だけ、**Reservation core → deploy-staging → Deploy staging alarms** の通知またはジョブの Summary に表示される **Approve staging monitoring IAM policies** を開きます。ステージングアカウントで非公開のテンプレートをバージョン指定で読み取り（`s3:GetObjectVersion`）、CloudFormation でロールのポリシーを管理できる担当者が操作します。
 
+- `ToriokiStaging` の画面用 S3 バケットでバージョニングを有効にし、CloudFront からの読み取りを拒否した `_monitoring-approval/` に承認テンプレートを置きます。承認リンクはアップロード結果の `versionId` に固定し、取得できない場合は発行しません。このプレフィックスの現行版は 7 日、旧版は非現行になってから 1 日で期限切れになります。バージョニングはバケット全体に適用され、画面ファイルの旧版にも保存料金がかかります。
 - リンクには東京の `ToriokiStagingMonitoringAccess`、非公開 S3 テンプレート、既存ロール名が入力済みです。IAM の変更を確認し、承認チェックを入れてスタックを作成します。
 - GitHub Actions 用ロールには監視用 2 スタックの変更セット操作と参照、CloudFormation 実行ロールには東京・米国東部（バージニア北部）の `torioki-staging-*` アラームと `torioki-staging-alerts` トピックの管理を追加します。また、同リージョンで監視用の Purpose タグを指定した KMS キーの作成とタグ付けを許可します。各キーの管理権限は専用のキーポリシーで付与します。SNS の保存時暗号化に各リージョンで 1 本ずつ使用し、初期のキー固定料金は合計月額約 2 米ドルです。Codex のロールは変更しません。
 - 承認待ちは最大 15 分です。時間内なら自動で再開します。時間を過ぎた場合は作成完了後に **Reservation core** を再実行します。権限を取り消す場合は監視スタックを削除した後に権限スタックを削除します。
 
-各スタックの出力 `AlertTopicArn` に対し、SNS で運用担当の通知先を購読登録します。メールの場合は両方の確認メールで承認します。購読登録が完了するまで担当者には届きません。通知は ALARM 遷移時のみです。
+各スタックの出力 `AlertTopicArn` に対し、SNS で運用担当の通知先を購読登録します。メールの場合は両方の確認メールで承認します。購読登録が完了するまで担当者には届きません。通知は ALARM 遷移時のみです。購読確認後は両リージョンで運用担当者と調整してテスト発報し、アラーム履歴で SNS アクションの成功、購読先での受信を確認します。
 
 ~~~sh
 for region in ap-northeast-1 us-east-1; do
