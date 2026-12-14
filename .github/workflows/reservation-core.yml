@@ -36,7 +36,9 @@ jobs:
       - run: npm run bundle --prefix backend
       - run: npm run typecheck --prefix infrastructure
       - run: npm run coverage --prefix backend
-      - run: npm run synth --prefix infrastructure
+      - run: npm run synth --prefix infrastructure -- -c "stagingDevinOrgId=${DEVIN_ORG_ID}"
+        env:
+          DEVIN_ORG_ID: ${{ vars.STAGING_DEVIN_ORG_ID }}
 
   deploy-staging:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')

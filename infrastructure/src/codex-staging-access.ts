@@ -1,10 +1,32 @@
 import {
   App, ArnFormat, CfnCondition, CfnOutput, CfnParameter, Fn, Stack, aws_iam as iam,
 } from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
 import { stageRegion, stackName, stagingApiName, stagingDataName } from './staging.js';
 
-const issuer = 'auth.openai.com';
+const codexIssuer = 'auth.openai.com';
+const devinIssuer = 'app.devin.ai';
 const audience = 'sts.amazonaws.com';
+
+function providerArn(stack: Stack, name: string, issuer: string) {
+  const mode = new CfnParameter(stack, name + 'OidcProviderMode', {
+    type: 'String',
+    allowedValues: ['existing', 'create'],
+    default: 'existing',
+  });
+  const createProvider = new CfnCondition(stack, 'Create' + name + 'OidcProvider', {
+    expression: Fn.conditionEquals(mode.valueAsString, 'create'),
+  });
+  const provider = new iam.CfnOIDCProvider(stack, name + 'OidcProvider', {
+    url: 'https://' + issuer,
+    clientIdList: [audience],
+  });
+  provider.cfnOptions.condition = createProvider;
+  const existingArn = stack.formatArn({
+    service: 'iam', region: '', resource: 'oidc-provider', resourceName: issuer,
+  });
+  return Fn.conditionIf(createProvider.logicalId, provider.attrArn, existingArn).toString();
+}
 
 export function createCodexStagingAccessStack(app: App, account: string) {
   const stack = new Stack(app, 'ToriokiStagingCodexAccess', {
@@ -15,34 +37,32 @@ export function createCodexStagingAccessStack(app: App, account: string) {
     allowedPattern: 'oic_[A-Za-z0-9]+',
     description: 'OIDC connection ID for the Torioki Codex Cloud environment',
   });
-  const providerMode = new CfnParameter(stack, 'CodexOidcProviderMode', {
-    type: 'String',
-    allowedValues: ['existing', 'create'],
-    default: 'existing',
-  });
-  const createProvider = new CfnCondition(stack, 'CreateCodexOidcProvider', {
-    expression: Fn.conditionEquals(providerMode.valueAsString, 'create'),
-  });
-  const provider = new iam.CfnOIDCProvider(stack, 'CodexOidcProvider', {
-    url: 'https://' + issuer,
-    clientIdList: [audience],
-  });
-  provider.cfnOptions.condition = createProvider;
-  const existingProviderArn = stack.formatArn({
-    service: 'iam', region: '', resource: 'oidc-provider', resourceName: issuer,
-  });
-
   const role = new iam.Role(stack, 'CodexStagingReadOnlyRole', {
     roleName: 'torioki-codex-staging-read-only',
     assumedBy: new iam.FederatedPrincipal(
-      Fn.conditionIf(createProvider.logicalId, provider.attrArn, existingProviderArn).toString(),
+      providerArn(stack, 'Codex', codexIssuer),
       { StringEquals: {
-        [issuer + ':aud']: audience,
-        [issuer + ':sub']: 'oai:v1:oic:' + connection.valueAsString,
+        [codexIssuer + ':aud']: audience,
+        [codexIssuer + ':sub']: 'oai:v1:oic:' + connection.valueAsString,
       } },
       'sts:AssumeRoleWithWebIdentity',
     ),
   });
+
+  const devinOrgId: unknown = app.node.tryGetContext('stagingDevinOrgId');
+  if (devinOrgId !== undefined && devinOrgId !== '') {
+    if (typeof devinOrgId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(devinOrgId)) {
+      throw new Error('stagingDevinOrgId must be a Devin organization ID without the org_id: prefix');
+    }
+    role.assumeRolePolicy!.addStatements(new iam.PolicyStatement({
+      principals: [new iam.WebIdentityPrincipal(providerArn(stack, 'Devin', devinIssuer))],
+      actions: ['sts:AssumeRoleWithWebIdentity'],
+      conditions: { StringEquals: {
+        [devinIssuer + ':aud']: audience,
+        [devinIssuer + ':sub']: 'org_id:' + devinOrgId,
+      } },
+    }));
+  }
 
   const logGroupArn = stack.formatArn({
     service: 'logs', resource: 'log-group', resourceName: '/aws/lambda/' + stagingApiName,
@@ -77,4 +97,9 @@ export function createCodexStagingAccessStack(app: App, account: string) {
   }));
   new CfnOutput(stack, 'CodexStagingReadOnlyRoleArn', { value: role.roleArn });
   return stack;
+}
+
+export function renderCodexStagingAccess(account: string, context: { stagingDevinOrgId?: string } = {}) {
+  const stack = createCodexStagingAccessStack(new App({ autoSynth: false, context }), account);
+  return Template.fromStack(stack).toJSON();
 }

@@ -67,14 +67,14 @@ bash infrastructure/scripts/setup-staging.sh
 
 取り置きアプリの Codex Cloud 環境用に、**Advanced → OIDC** で AWS 接続を作成します。Role ARN 欄には `arn:aws:iam::<ステージングの12桁AWSアカウントID>:role/torioki-codex-staging-read-only` を入力します。ロール名は CDK で固定しているため、デプロイ前に ARN を組み立てられます。接続を保存して発行された接続 ID（`oic_...`）を控えます。OIDC の Subject はその接続 ID に完全一致し、Audience は `sts.amazonaws.com` です。[Codex Cloud の OIDC 設定](https://learn.chatgpt.com/docs/environments/cloud-environments#access-cloud-resources-with-oidc)
 
-ステージングと同じ AWS アカウントに管理用プロファイルで接続し、専用の CDK スタックをデプロイします。IAM に `auth.openai.com` の OIDC プロバイダーがある場合（同じアカウントでお手伝いカレンダーが管理している場合など）は、Audience に `sts.amazonaws.com` が含まれることを確認し、`existing` を指定します。プロバイダーがない場合は `create` を指定します。更新時も同じモードを指定します。
+ステージングと同じ AWS アカウントに管理用プロファイルで接続し、専用の CDK スタックをデプロイします。下記のスクリプトは GitHub CLI（`gh`）でリポジトリ変数を取得するため、変数を読めるアカウントで `gh auth login` を済ませておきます。IAM に `auth.openai.com` の OIDC プロバイダーがある場合（同じアカウントでお手伝いカレンダーが管理している場合など）は、Audience に `sts.amazonaws.com` が含まれることを確認し、`existing` を指定します。プロバイダーがない場合は `create` を指定します。更新時も同じモードを指定します。
 
 ```bash
 export TORIOKI_AWS_ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
 # TORIOKI_AWS_ACCOUNT がステージングの AWS アカウントと一致することを確認する
 cd infrastructure
 npm ci
-npm exec -- cdk deploy ToriokiStagingCodexAccess \
+bash scripts/deploy-staging-access.sh \
   --parameters CodexConnectionId=oic_REPLACE_ME \
   --parameters CodexOidcProviderMode=existing
 ```
@@ -92,6 +92,25 @@ aws dynamodb describe-table --table-name torioki-staging-data
 ```
 
 閲覧権限は上記の Lambda ログ、ステージングのスタック構成、DynamoDB テーブルの設定、Lambda の Function URL 設定とリソースポリシーに絞っています。
+
+### Devin から同じ staging ロールを使う
+
+標準の Devin（`https://app.devin.ai`）を使う組織に、上記と同じ読み取り権限を付与できます。[Cognition の AWS 設定](https://github.com/CognitionAI/actions/tree/main/setup-aws-oidc) に合わせ、`aud` は `sts.amazonaws.com`、`sub` は `org_id:<組織ID>` に完全一致することを求めます。独自ドメインの Devin Enterprise は対象外です。
+
+1. Devin の **Settings → General** で Organization ID を確認します。お手伝いカレンダーと同じく、GitHub の **Settings → Secrets and variables → Actions → Variables** で、このリポジトリの変数 `STAGING_DEVIN_ORG_ID` に `org_id:` を付けずに ID を登録します。
+2. 同じ AWS アカウントでお手伝いカレンダーなどが `app.devin.ai` の IAM OIDC プロバイダーを管理している場合は、Audience に `sts.amazonaws.com` が含まれることを確認します。既定の `existing` で共有できるため、管理元でプロバイダーを削除しないでください。
+3. 上記の `bash scripts/deploy-staging-access.sh` を同じ Codex の設定で実行します。プロバイダーがなく、このスタックで作成・管理する場合だけ `--parameters DevinOidcProviderMode=create` を追加します。スクリプトがリポジトリ変数を取得し、CDK の `stagingDevinOrgId` に渡します。通常の staging デプロイは専用スタックを更新しないため、変数の変更後もこのスクリプトで反映します。
+4. Devin の環境 Blueprint の `initialize` に次の設定を追加し、`role-arn` をスタック出力 `CodexStagingReadOnlyRoleArn` に置き換えます。
+
+```yaml
+initialize:
+  - uses: github.com/CognitionAI/actions/setup-aws-oidc@main
+    with:
+      role-arn: 'arn:aws:iam::<ステージングの12桁AWSアカウントID>:role/torioki-codex-staging-read-only'
+      region: 'ap-northeast-1'
+```
+
+新しい Devin セッションで上記の AWS CLI コマンドを実行し、ロール名と閲覧範囲を確認します。変数が未設定または空の場合、次の専用スタック更新で Devin の信頼条件と、このスタックで作成した Devin プロバイダーが削除されます。GitHub から変数の一覧を取得できなかった場合は更新を中止します。
 
 ### Lambda ZIP のアップロードで `NoSuchBucket` が出た場合
 
