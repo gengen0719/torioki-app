@@ -6,6 +6,8 @@ import { expect, it } from 'vitest';
 function approval(upload: string) {
   const script = fileURLToPath(new URL('../../../infrastructure/scripts/deploy-monitoring.sh', import.meta.url));
   return spawnSync('bash', ['-c', `
+    GITHUB_STEP_SUMMARY=$(mktemp) || exit 2
+    trap 'cat "$GITHUB_STEP_SUMMARY"; rm -f "$GITHUB_STEP_SUMMARY"' EXIT
     npm() { return 0; }
     sleep() { exit 0; }
     aws() {
@@ -24,7 +26,7 @@ function approval(upload: string) {
   `, 'approval-test', script], {
     encoding: 'utf8',
     env: {
-      PATH: process.env.PATH, UPLOAD: upload, GITHUB_STEP_SUMMARY: '/dev/null',
+      PATH: process.env.PATH, UPLOAD: upload,
       GITHUB_SHA: 'abc', GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1',
       TORIOKI_AWS_ACCOUNT: '123456789012', TORIOKI_EXECUTION_ROLE: 'role/execution', TORIOKI_DEPLOY_ROLE: 'role/deploy',
     },
@@ -34,7 +36,12 @@ function approval(upload: string) {
 it('pins the approval URL to the version returned by PutObject, including reserved characters', () => {
   const result = approval('{"VersionId":"a+b/c="}');
   expect(result.status, result.stderr).toBe(0);
-  const link = new URL(result.stdout.match(/https:\/\/\S+/)![0]);
+  // The runner decodes escaped workflow commands once, outside the two URL layers.
+  const notice = result.stdout.match(/::notice .*?::(https:\/\/\S+)/)![1]
+    .replaceAll('%0D', '\r').replaceAll('%0A', '\n').replaceAll('%25', '%');
+  const summary = result.stdout.match(/\]\((https:\/\/\S+)\)/)![1];
+  expect(notice).toBe(summary);
+  const link = new URL(notice);
   const params = new URLSearchParams(link.hash.split('?')[1]);
   const template = new URL(params.get('templateURL')!);
   expect(template.pathname).toBe('/_monitoring-approval/abc-123-1.json');

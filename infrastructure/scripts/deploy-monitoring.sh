@@ -55,7 +55,8 @@ if ! has_access; then
   approval=$(jq -rn --arg url "$template" --arg deploy "${TORIOKI_DEPLOY_ROLE##*/}" \
     --arg execution "${TORIOKI_EXECUTION_ROLE##*/}" '
     "https://ap-northeast-1.console.aws.amazon.com/cloudformation/home?region=ap-northeast-1#/stacks/quickcreate?stackName=ToriokiStagingMonitoringAccess&templateURL=\($url|@uri)&param_DeployRoleName=\($deploy|@uri)&param_ExecutionRoleName=\($execution|@uri)"')
-  echo "::notice title=Approve staging monitoring IAM policies::$approval"
+  # Actions unescapes %25 in workflow commands, but leaves Markdown summaries untouched.
+  echo "::notice title=Approve staging monitoring IAM policies::${approval//%/%25}"
   echo "[Approve staging monitoring IAM policies in AWS]($approval)" >> "$GITHUB_STEP_SUMMARY"
   echo "Waiting up to 15 minutes for approval in account $account. After timeout rerun Reservation core."
   for attempt in {1..60}; do
