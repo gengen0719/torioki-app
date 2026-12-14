@@ -2,12 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { renderCodexStagingAccess } from '../../../infrastructure/src/codex-staging-access.js';
 
 describe('Staging read-only OIDC access', () => {
-  const { Parameters, Conditions, Resources, Outputs } = renderCodexStagingAccess('123456789012');
+  const account = '123456789012';
+  const stagingDevinOrgId = '11111111-2222-4333-8444-555555555555';
+  const { Parameters, Conditions, Resources, Outputs } = renderCodexStagingAccess(account, { stagingDevinOrgId });
   const [roleId] = Outputs.CodexStagingReadOnlyRoleArn.Value['Fn::GetAtt'];
   const role = Resources[roleId].Properties;
   const statements = role.AssumeRolePolicyDocument.Statement;
 
-  it('keeps the original role and Codex connection when Devin is disabled', () => {
+  it.each([{}, { stagingDevinOrgId: '' }])('keeps only Codex for %j', context => {
+    const disabled = renderCodexStagingAccess(account, context);
+    expect(disabled.Resources.DevinOidcProvider).toBeUndefined();
+    expect(disabled.Resources[roleId].Properties.AssumeRolePolicyDocument.Statement).toEqual([statements[0]]);
     expect(role.RoleName).toBe('torioki-codex-staging-read-only');
     expect(statements).toHaveLength(2);
     expect(statements[0]).toMatchObject({
@@ -17,16 +22,14 @@ describe('Staging read-only OIDC access', () => {
         'auth.openai.com:sub': { 'Fn::Join': ['', ['oai:v1:oic:', { Ref: 'CodexConnectionId' }]] },
       } },
     });
-    expect(Parameters.DevinOrgId.Default).toBe('');
-    expect(Conditions.EnableDevin).toEqual({ 'Fn::Not': [{ 'Fn::Equals': [{ Ref: 'DevinOrgId' }, ''] }] });
-    expect(statements[1]['Fn::If']).toEqual(['EnableDevin', expect.any(Object), { Ref: 'AWS::NoValue' }]);
+  });
+
+  it.each(['*', 'org_id:other', ' '])('rejects invalid organization ID %j', value => {
+    expect(() => renderCodexStagingAccess(account, { stagingDevinOrgId: value })).toThrow(/stagingDevinOrgId/);
   });
 
   it('only trusts the selected Devin organization and the STS audience', () => {
-    const pattern = new RegExp('^' + Parameters.DevinOrgId.AllowedPattern + '$');
-    expect('11111111-2222-4333-8444-555555555555').toMatch(pattern);
-    for (const invalid of ['*', 'org_id:other', ' ']) expect(invalid).not.toMatch(pattern);
-    expect(statements[1]['Fn::If'][1]).toEqual({
+    expect(statements[1]).toEqual({
       Action: 'sts:AssumeRoleWithWebIdentity',
       Effect: 'Allow',
       Principal: { Federated: { 'Fn::If': [
@@ -36,7 +39,7 @@ describe('Staging read-only OIDC access', () => {
       ] } },
       Condition: { StringEquals: {
         'app.devin.ai:aud': 'sts.amazonaws.com',
-        'app.devin.ai:sub': { 'Fn::Join': ['', ['org_id:', { Ref: 'DevinOrgId' }]] },
+        'app.devin.ai:sub': 'org_id:' + stagingDevinOrgId,
       } },
     });
   });
@@ -44,7 +47,7 @@ describe('Staging read-only OIDC access', () => {
   it('reuses a shared provider unless creation is explicitly requested with an organization ID', () => {
     expect(Parameters.DevinOidcProviderMode).toMatchObject({ Default: 'existing', AllowedValues: ['existing', 'create'] });
     expect(Conditions.CreateDevinOidcProvider).toEqual({
-      'Fn::And': [{ Condition: 'EnableDevin' }, { 'Fn::Equals': [{ Ref: 'DevinOidcProviderMode' }, 'create'] }],
+      'Fn::Equals': [{ Ref: 'DevinOidcProviderMode' }, 'create'],
     });
     expect(Resources.DevinOidcProvider).toMatchObject({
       Type: 'AWS::IAM::OIDCProvider',
