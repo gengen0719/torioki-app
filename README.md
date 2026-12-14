@@ -12,7 +12,7 @@ GitHub リポジトリの **Settings → Secrets and variables → Actions** に
 | Variables | `SONAR_PROJECT_KEY` | SonarCloud の Project Key |
 | Secrets | `SONAR_TOKEN` | 対象プロジェクトの解析権限があるトークン |
 
-- **プレマージ** — 同じリポジトリから `main` に向けた PR の新規コードを解析します。結果と Quality Gate は SonarCloud の GitHub 連携を通じて PR に表示されます。GitHub が Actions の Secret を渡さない fork・Dependabot の PR は解析対象外です。
+- **プレマージ** — 同じリポジトリから `main` に向けた PR の新規コードを解析します。別ジョブでバックエンドテストを実行し、LCOV を解析ジョブに渡します。結果と Quality Gate は SonarCloud の GitHub 連携を通じて PR に表示されます。GitHub が Actions の Secret を渡さない fork・Dependabot の PR は解析対象外です。
 - **ポストマージ** — `main` への push ごとに、フロントエンド・バックエンド・インフラのソースを解析し、既存のバックエンドテストが出力する LCOV を取り込みます。SonarCloud のカバレッジ集計はバックエンドが対象です。
 - **初回解析・再実行** — ワークフローを `main` に反映した後、`main` への push または **Actions → SonarCloud → Run workflow** で `main` の解析を行います。最初の `main` の解析が SonarCloud に反映されてから PR 解析を確認します。
 
