@@ -1,10 +1,33 @@
 import {
-  App, ArnFormat, CfnCondition, CfnOutput, CfnParameter, Fn, Stack, aws_iam as iam,
+  App, ArnFormat, Aws, CfnCondition, CfnOutput, CfnParameter, Fn, Stack, aws_iam as iam,
 } from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
 import { stageRegion, stackName, stagingApiName, stagingDataName } from './staging.js';
 
-const issuer = 'auth.openai.com';
+const codexIssuer = 'auth.openai.com';
+const devinIssuer = 'app.devin.ai';
 const audience = 'sts.amazonaws.com';
+
+function providerArn(stack: Stack, name: string, issuer: string, enabled?: CfnCondition) {
+  const mode = new CfnParameter(stack, name + 'OidcProviderMode', {
+    type: 'String',
+    allowedValues: ['existing', 'create'],
+    default: 'existing',
+  });
+  const create = Fn.conditionEquals(mode.valueAsString, 'create');
+  const createProvider = new CfnCondition(stack, 'Create' + name + 'OidcProvider', {
+    expression: enabled ? Fn.conditionAnd(enabled, create) : create,
+  });
+  const provider = new iam.CfnOIDCProvider(stack, name + 'OidcProvider', {
+    url: 'https://' + issuer,
+    clientIdList: [audience],
+  });
+  provider.cfnOptions.condition = createProvider;
+  const existingArn = stack.formatArn({
+    service: 'iam', region: '', resource: 'oidc-provider', resourceName: issuer,
+  });
+  return Fn.conditionIf(createProvider.logicalId, provider.attrArn, existingArn).toString();
+}
 
 export function createCodexStagingAccessStack(app: App, account: string) {
   const stack = new Stack(app, 'ToriokiStagingCodexAccess', {
@@ -15,34 +38,46 @@ export function createCodexStagingAccessStack(app: App, account: string) {
     allowedPattern: 'oic_[A-Za-z0-9]+',
     description: 'OIDC connection ID for the Torioki Codex Cloud environment',
   });
-  const providerMode = new CfnParameter(stack, 'CodexOidcProviderMode', {
+  const devinOrgId = new CfnParameter(stack, 'DevinOrgId', {
     type: 'String',
-    allowedValues: ['existing', 'create'],
-    default: 'existing',
+    default: '',
+    allowedPattern: '[A-Za-z0-9_-]*',
+    description: 'Devin organization ID without the org_id: prefix. Leave empty to disable Devin.',
   });
-  const createProvider = new CfnCondition(stack, 'CreateCodexOidcProvider', {
-    expression: Fn.conditionEquals(providerMode.valueAsString, 'create'),
-  });
-  const provider = new iam.CfnOIDCProvider(stack, 'CodexOidcProvider', {
-    url: 'https://' + issuer,
-    clientIdList: [audience],
-  });
-  provider.cfnOptions.condition = createProvider;
-  const existingProviderArn = stack.formatArn({
-    service: 'iam', region: '', resource: 'oidc-provider', resourceName: issuer,
+  const enableDevin = new CfnCondition(stack, 'EnableDevin', {
+    expression: Fn.conditionNot(Fn.conditionEquals(devinOrgId.valueAsString, '')),
   });
 
   const role = new iam.Role(stack, 'CodexStagingReadOnlyRole', {
     roleName: 'torioki-codex-staging-read-only',
     assumedBy: new iam.FederatedPrincipal(
-      Fn.conditionIf(createProvider.logicalId, provider.attrArn, existingProviderArn).toString(),
+      providerArn(stack, 'Codex', codexIssuer),
       { StringEquals: {
-        [issuer + ':aud']: audience,
-        [issuer + ':sub']: 'oai:v1:oic:' + connection.valueAsString,
+        [codexIssuer + ':aud']: audience,
+        [codexIssuer + ':sub']: 'oai:v1:oic:' + connection.valueAsString,
       } },
       'sts:AssumeRoleWithWebIdentity',
     ),
   });
+
+  // A CloudFormation condition removes just the Devin statement when the organization ID is empty.
+  const trust = role.assumeRolePolicy!.toJSON();
+  const cfnRole = role.node.defaultChild as iam.CfnRole;
+  cfnRole.assumeRolePolicyDocument = {
+    ...trust,
+    Statement: [
+      ...trust.Statement,
+      Fn.conditionIf(enableDevin.logicalId, {
+        Effect: 'Allow',
+        Principal: { Federated: providerArn(stack, 'Devin', devinIssuer, enableDevin) },
+        Action: 'sts:AssumeRoleWithWebIdentity',
+        Condition: { StringEquals: {
+          [devinIssuer + ':aud']: audience,
+          [devinIssuer + ':sub']: 'org_id:' + devinOrgId.valueAsString,
+        } },
+      }, Aws.NO_VALUE),
+    ],
+  };
 
   const logGroupArn = stack.formatArn({
     service: 'logs', resource: 'log-group', resourceName: '/aws/lambda/' + stagingApiName,
@@ -77,4 +112,9 @@ export function createCodexStagingAccessStack(app: App, account: string) {
   }));
   new CfnOutput(stack, 'CodexStagingReadOnlyRoleArn', { value: role.roleArn });
   return stack;
+}
+
+export function renderCodexStagingAccess(account: string) {
+  const stack = createCodexStagingAccessStack(new App({ autoSynth: false }), account);
+  return Template.fromStack(stack).toJSON();
 }

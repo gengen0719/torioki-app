@@ -93,6 +93,34 @@ aws dynamodb describe-table --table-name torioki-staging-data
 
 閲覧権限は上記の Lambda ログ、ステージングのスタック構成、DynamoDB テーブルの設定、Lambda の Function URL 設定とリソースポリシーに絞っています。
 
+### Devin から同じ staging ロールを使う
+
+標準の Devin（`https://app.devin.ai`）を使う組織に、上記と同じ読み取り権限を付与できます。[Cognition の AWS 設定](https://github.com/CognitionAI/actions/tree/main/setup-aws-oidc) に合わせ、`aud` は `sts.amazonaws.com`、`sub` は `org_id:<組織ID>` に完全一致することを求めます。独自ドメインの Devin Enterprise は対象外です。
+
+1. Devin の **Settings → General** で Organization ID を確認します。`DevinOrgId` には `org_id:` を付けずに入力します。
+2. お手伝いカレンダーなどが同じ AWS アカウントで `app.devin.ai` の IAM OIDC プロバイダーを管理している場合は、Audience に `sts.amazonaws.com` が含まれることを確認し、`DevinOidcProviderMode=existing`（既定値）で共有します。プロバイダーがなく、このスタックで管理する場合だけ `create` を指定します。共有中は管理元でプロバイダーを削除しないでください。
+3. 上記と同じ管理用プロファイルと `TORIOKI_AWS_ACCOUNT` を使い、`infrastructure` ディレクトリで専用スタックを更新します。Codex の接続 ID と両プロバイダーの管理モードは実際の設定に合わせます。通常の staging デプロイではこのスタックは更新されません。
+
+```bash
+npm exec -- cdk deploy ToriokiStagingCodexAccess \
+  --parameters CodexConnectionId=oic_REPLACE_ME \
+  --parameters CodexOidcProviderMode=existing \
+  --parameters DevinOrgId=REPLACE_WITH_ORG_ID \
+  --parameters DevinOidcProviderMode=existing
+```
+
+4. Devin の環境 Blueprint の `initialize` に次の設定を追加し、`role-arn` をスタック出力 `CodexStagingReadOnlyRoleArn` に置き換えます。
+
+```yaml
+initialize:
+  - uses: github.com/CognitionAI/actions/setup-aws-oidc@main
+    with:
+      role-arn: 'arn:aws:iam::<ステージングの12桁AWSアカウントID>:role/torioki-codex-staging-read-only'
+      region: 'ap-northeast-1'
+```
+
+新しい Devin セッションで上記の AWS CLI コマンドを実行し、ロール名と閲覧範囲を確認します。初回の `DevinOrgId` は空で、Devin は無効です。更新時は省略したパラメーターの前回値が引き継がれるため、無効にするには `DevinOrgId` を明示的に空にします。`create` で作成したプロバイダーもその際に削除されます。
+
 ### Lambda ZIP のアップロードで `NoSuchBucket` が出た場合
 
 GitHub の staging 環境変数 `TORIOKI_ARTIFACT_BUCKET` を、東京リージョンの `ToriokiStagingFoundation` の出力 `ArtifactBucket` と照合します。出力先のバケットが存在する場合は、環境変数をその名前に更新します。
