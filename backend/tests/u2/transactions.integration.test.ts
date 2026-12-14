@@ -252,7 +252,9 @@ describe.skipIf(!process.env.DYNAMODB_LOCAL_ENDPOINT)('U2 behavior through Dynam
     const first = (await call(f.operator, 'PUT', managed, input)).data;
     expect(first.checkIn).toEqual({ count: 1, at: clock, method: 'operator' });
     clock++;
-    expect((await call(f.participant, 'PUT', self, { ...input, token })).data).toEqual(first);
+    expect((await call(f.participant, 'PUT', self, { ...input, token })).data.code).toBe('CONCURRENT_UPDATE');
+    expect((await call(f.operator, 'PUT', managed, input)).data.code).toBe('CONCURRENT_UPDATE');
+    expect((await call(f.operator, 'GET', managed)).data.reservations).toEqual([first]);
     expect((await call(f.participant, 'PUT', self, { ...input, token, expectedCount: 1, count: 0 })).statusCode).toBe(403);
     expect((await call(f.operator, 'PUT', managed, { ...input, count: 2 })).statusCode).toBe(409);
     const path = f.managedPath + '/reservations/' + reservationId;
@@ -280,8 +282,7 @@ describe.skipIf(!process.env.DYNAMODB_LOCAL_ENDPOINT)('U2 behavior through Dynam
       call(f.operator, 'PUT', managed, input),
       call(f.participant, 'PUT', f.eventPath + '/check-in', { ...input, token }),
     ]);
-    expect(results.some(result => result.statusCode === 200)).toBe(true);
-    expect(results.every(result => [200, 409].includes(result.statusCode))).toBe(true);
+    expect(results.map(result => result.statusCode).sort()).toEqual([200, 409]);
     expect((await call(f.participant, 'GET', '/me/reservations')).data[0].checkIn.count).toBe(1);
     expect((await call(f.operator, 'PUT', managed, { ...input, expectedCount: 1, count: 0 })).data).toEqual(booking);
     await call(f.operator, 'POST', f.managedPath + '/reservations/' + booking.reservationId + '/cancel');

@@ -18,6 +18,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : 'Âè
 function useCheckIn<T extends Roster | Ticket>(api: Props['api'], path: string, token?: string) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
+  const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState(false);
   const sequence = useRef(0);
   const saving = useRef(false);
@@ -56,7 +57,7 @@ function useCheckIn<T extends Roster | Ticket>(api: Props['api'], path: string, 
     saving.current = true;
     sequence.current++; // Ignore any older roster response that arrives during a write.
     setBusy(true);
-    setError('');
+    setSaveError('');
     try {
       const result = await api.request<Reservation>(path, 'PUT', {
         token, reservationId: item.reservationId, expectedCount: received(item), count,
@@ -70,14 +71,17 @@ function useCheckIn<T extends Roster | Ticket>(api: Props['api'], path: string, 
     } catch (err) {
       saving.current = false;
       await refresh();
-      setError(message(err));
+      setSaveError(message(err));
     } finally {
       saving.current = false;
       setBusy(false);
     }
   }
 
-  return { data, busy, save, refresh, error };
+  return {
+    data, busy, save, error: error || saveError,
+    refresh: () => { setSaveError(''); void refresh(); },
+  };
 }
 
 function Heading({ info }: { info: Info }) {

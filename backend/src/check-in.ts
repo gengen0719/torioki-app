@@ -25,12 +25,12 @@ export async function recordCheckIn(
   const at = clock();
   if (!checkInOpen(event, at)) throw new ApiError(409, 'CHECK_IN_CLOSED', 'Check-in is closed');
 
-  // Absolute totals make retries safe, including when two staff members tap at once.
+  // Two people in one group may arrive at different desks with the same displayed total.
   const previous = before.checkIn?.count ?? 0;
-  if (count === previous) return before;
   if (previous !== expectedCount || count > before.quantity) {
     throw new ApiError(409, 'CONCURRENT_UPDATE', 'Check the current reservation count');
   }
+  if (count === previous) return before;
   if (!operator && count < previous) throw new ApiError(403, 'FORBIDDEN', 'Only staff can undo a check-in');
 
   const after: Reservation = { ...before };

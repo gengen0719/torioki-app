@@ -64,6 +64,7 @@
 .check-in .summary b { font-size: 1.6rem; }
 .check-in progress { width: 100%; accent-color: var(--accent); }
 .check-in .notice { color: #743711; background: #fff3de; }
+.check-in [role="alert"] { position: sticky; top: 0; z-index: 1; }
 .check-in ul { margin: 0; padding: 0; }
 .check-in li { border-bottom: 1px solid var(--line); padding: 1rem 0; }
 .check-in li .actions { margin-left: auto; }
