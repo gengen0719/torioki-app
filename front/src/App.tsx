@@ -6,6 +6,7 @@ import { errors, reservationApi } from './reservation-api';
 import type { Band, LiveEvent, Reservation } from './reservation-api';
 import { scopedResult } from './scoped-results';
 import type { ScopedResults } from './scoped-results';
+import { Reception, SelfCheckIn } from './CheckIn';
 import './App.css';
 
 const liffId = import.meta.env.VITE_TORIOKI_LIFF_ID;
@@ -124,18 +125,54 @@ function App() {
     }
   });
 
+  const eventsPath = '/bands/' + managedBand + '/events';
+  const invitationsPath = '/bands/' + managedBand + '/invitations';
+  const invitations = scopedResult(invitationResults, invitationsPath);
+  const operatorPath = eventsPath + '/' + managedEvent?.eventId + '/reservations';
+  async function refreshReservations(path: string) {
+    const { data } = await api.request<Reservation[]>(path);
+    if (path === '/me/reservations') setPersonalReservations(data);
+    else setOperatorReservations({ path, data });
+  }
+
+  async function loadManagedBand(id: string, eventId?: string) {
+    const bandPath = '/bands/' + id;
+    const results = await Promise.allSettled([
+      api.request<LiveEvent[]>(bandPath + '/events').then(async ({ data }) => {
+        setManagedEvents(data);
+        const selected = data.find(item => item.eventId === eventId);
+        if (selected) {
+          setManagedEvent(selected);
+          await refreshReservations(bandPath + '/events/' + selected.eventId + '/reservations');
+        }
+      }),
+      refreshInvitations(bandPath + '/invitations'),
+    ]);
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
+  }
+
   useEffect(() => {
     let cancelled = false;
     startup ??= signIn();
     void startup.then(async () => {
       if (cancelled || !liff.isLoggedIn()) return;
+      let entry = launchTarget(new URL(location.href));
+      if (entry.kind === 'home') entry = target;
+      setTarget(entry);
+      if (entry.kind === 'check-in' || entry.kind === 'reception') {
+        setReady(true);
+        return;
+      }
       const [bandResult, followResult] = await Promise.all([api.request<Band[]>('/bands'), api.request<Band[]>('/me/follows')]);
       if (cancelled) return;
       setBands(bandResult.data);
       setFollows(followResult.data);
-      let entry = launchTarget(new URL(location.href));
-      if (entry.kind === 'home') entry = target;
-      setTarget(entry);
+      if (entry.kind === 'manage') {
+        setScreen('manage');
+        setManagedBand(entry.bandId);
+        await loadManagedBand(entry.bandId, entry.id);
+      }
       if (entry.kind === 'event') {
         const { data } = await api.request<LiveEvent>('/events/' + entry.id);
         if (cancelled) return;
@@ -150,26 +187,6 @@ function App() {
     // The initial launch target is captured before LIFF rewrites the URL.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startupAttempt]);
-
-  const eventsPath = '/bands/' + managedBand + '/events';
-  const invitationsPath = '/bands/' + managedBand + '/invitations';
-  const invitations = scopedResult(invitationResults, invitationsPath);
-  const operatorPath = eventsPath + '/' + managedEvent?.eventId + '/reservations';
-  async function refreshReservations(path: string) {
-    const { data } = await api.request<Reservation[]>(path);
-    if (path === '/me/reservations') setPersonalReservations(data);
-    else setOperatorReservations({ path, data });
-  }
-
-  async function loadManagedBand(id: string) {
-    const bandPath = '/bands/' + id;
-    const results = await Promise.allSettled([
-      api.request<LiveEvent[]>(bandPath + '/events').then(({ data }) => setManagedEvents(data)),
-      refreshInvitations(bandPath + '/invitations'),
-    ]);
-    const failure = results.find(result => result.status === 'rejected');
-    if (failure) throw failure.reason;
-  }
 
   function selectBand(id: string) {
     setManagedBand(id);
@@ -284,7 +301,9 @@ function App() {
           <time dateTime={item.eventAt}>{reservationDateTime.format(new Date(item.eventAt))}</time>
         </p>}
         <p>{item.reservationName} · {item.quantity}枚{item.state === 'cancelled' ? '（取消済み）' : ''}</p>
-        {item.state !== 'cancelled' && <>
+        {item.state === 'active' && <p className="event-meta">受付番号 {item.reservationId.slice(0, 8)}</p>}
+        {item.checkIn && <p>来場受付済み {item.checkIn.count} / {item.quantity}名</p>}
+        {item.state !== 'cancelled' && !item.checkIn && <>
           {operator && <form onSubmit={submit(async data => {
             await api.request(base, 'PATCH', { quantity: Number(data.get('quantity')) });
             await refreshReservations(list);
@@ -303,6 +322,13 @@ function App() {
         </>}
       </li>;
     })}</ul>;
+  }
+
+  if (ready && target.kind === 'reception') {
+    return <Reception api={api} eventId={target.id} bandId={target.bandId} liffId={liffId} />;
+  }
+  if (ready && target.kind === 'check-in') {
+    return <SelfCheckIn api={api} eventId={target.id} token={target.token} />;
   }
 
   return <main className="reservation-app">
@@ -406,6 +432,8 @@ function App() {
                 setStatus('公演を公開しました。');
               });
             }}>公演を公開</button>}
+            {managedEvent.publicationState === 'published' &&
+              <a className="open-reception" href={'/events/' + managedEvent.eventId + '/reception/' + managedBand}>当日受付を開く →</a>}
             {managedEvent.shareUrl && <ShareLink key={managedEvent.shareUrl} url={reservationEntryUrl(managedEvent.shareUrl, liffId)} label="公演リンク" />}
           </div>
           <details className="management-group management-panel">

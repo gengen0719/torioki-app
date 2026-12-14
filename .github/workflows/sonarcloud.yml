@@ -12,30 +12,13 @@ permissions:
   contents: read
 
 jobs:
-  analyze-pr:
-    name: Analyze PR changes
+  coverage:
+    name: Generate backend coverage
     if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        with:
-          args: >
-            "-Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}"
-            "-Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}"
-
-  analyze-main:
-    name: Analyze main with coverage
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.actor != 'dependabot[bot]') ||
+      (github.ref == 'refs/heads/main' && github.event_name != 'pull_request')
     runs-on: ubuntu-latest
     services:
       dynamodb:
@@ -45,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -59,6 +42,28 @@ jobs:
           npm run coverage --prefix backend -- --coverage.reporter=text --coverage.reporter=lcovonly
           test -s backend/coverage/lcov.info
           sed -i 's|^SF:src/|SF:backend/src/|' backend/coverage/lcov.info
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: backend-lcov
+          path: backend/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 1
+
+  # Keep PR dependency installation and test execution off the runner with SONAR_TOKEN.
+  analyze:
+    name: ${{ github.event_name == 'pull_request' && 'Analyze PR changes' || 'Analyze main with coverage' }}
+    needs: coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: backend-lcov
+          path: backend/coverage
       - uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

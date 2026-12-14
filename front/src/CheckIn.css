@@ -1,0 +1,81 @@
+.check-in {
+  padding-top: env(safe-area-inset-top);
+  --accent: #573bb4;
+  --line: #ded9eb;
+  width: min(100% - 1.5rem, 42rem);
+  margin: 1rem auto 3rem;
+  color: #222330;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.check-in header { margin: 1.5rem 0; }
+.check-in h1 { font-size: 1.65rem; margin: 0.25rem 0; }
+.check-in h2 { font-size: 1.15rem; margin: 0; }
+.check-in p { margin: 0.5rem 0; }
+.check-in strong, .check-in a { color: var(--accent); font-weight: bold; }
+
+.check-in button {
+  background: var(--accent);
+  color: white;
+  min-height: 46px;
+  border: 1px solid transparent;
+  border-radius: .65rem;
+  cursor: pointer;
+  padding: 0.65rem 1rem;
+  font-weight: bold;
+}
+
+.check-in button.light {
+  color: var(--accent);
+  background: white;
+  border-color: var(--line);
+}
+
+.check-in button:disabled { opacity: 0.55; cursor: wait; }
+
+.check-in input:not([type=checkbox]) {
+  box-sizing: border-box;
+  padding: 0.8rem;
+  font: inherit;
+  margin: 0.75rem 0;
+  width: 100%;
+  background: white;
+  color: inherit;
+  border: 1px solid #aca5bf;
+  border-radius: 8px;
+}
+
+.check-in .actions, .check-in li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.check-in .summary, .ticket section, .check-in .notice {
+  border-radius: 12px;
+  padding: 1rem;
+  background: #ebe6fc;
+  margin-bottom: 1rem;
+}
+
+.check-in .summary b { font-size: 1.6rem; }
+.check-in progress { width: 100%; accent-color: var(--accent); }
+.check-in .notice { color: #743711; background: #fff3de; }
+.check-in [role="alert"] { position: sticky; top: 0; z-index: 1; }
+.check-in ul { margin: 0; padding: 0; }
+.check-in li { border-bottom: 1px solid var(--line); padding: 1rem 0; }
+.check-in li .actions { margin-left: auto; }
+.check-in small { display: block; color: #5d5b70; }
+.check-in .venue-code, .ticket { text-align: center; }
+.check-in .venue-code svg { max-width: 100%; height: auto; }
+.check-in .tag-setup { border-top: 1px solid var(--line); text-align: left; }
+.ticket { max-width: 28rem; }
+.ticket button { width: 100%; margin: 0.5rem 0; }
+.ticket .receipt { font-weight: bold; color: #146046; font-size: 1.5rem; }
+@media print {
+  .check-in .top, .check-in .tag-setup, .check-in .notice { display: none; }
+  .check-in header { text-align: center; }
+}

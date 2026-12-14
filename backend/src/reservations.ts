@@ -7,6 +7,7 @@ export type Reservation = {
   reservationName: string;
   quantity: number;
   state: 'active' | 'cancelled';
+  checkIn?: { count: number; at: number; method: 'operator' | 'self' };
 };
 
 export interface ReservationStore {

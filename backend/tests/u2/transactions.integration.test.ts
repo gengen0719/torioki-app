@@ -210,4 +210,84 @@ describe.skipIf(!process.env.DYNAMODB_LOCAL_ENDPOINT)('U2 behavior through Dynam
     expect(results.every(result => result.data.state === 'cancelled')).toBe(true);
     expect((await store.getEvent(f.event.eventId))?.booked).toBe(0);
   });
+
+  it('shares one event-specific venue link with managers only and scopes it to the signed-in guest', async () => {
+    const f = await fixture();
+    const other = await fixture();
+    const managed = f.managedPath + '/check-in';
+    const self = f.eventPath + '/check-in';
+    const booking = (await f.booking()).data;
+    const { token, reservations, open } = (await call(f.operator, 'GET', managed)).data;
+    expect(reservations).toEqual([booking]);
+    expect(open).toBe(false);
+    expect(token).toBeTruthy();
+    expect((await call(f.operator, 'GET', managed)).data.token).toBe(token);
+    expect((await call(f.participant, 'GET', managed)).statusCode).toBe(403);
+    expect((await call(f.participant, 'GET', f.eventPath)).body).not.toContain(token);
+    expect((await call(f.operator, 'GET', f.bandEvents + '/' + other.event.eventId + '/check-in')).statusCode).toBe(404);
+    expect((await call(f.participant, 'POST', other.eventPath + '/check-in', { token })).statusCode).toBe(403);
+    expect((await call(f.participant, 'POST', self, { token: 'wrong' })).statusCode).toBe(403);
+    expect((await call(guest(), 'POST', self, { token })).data.reservation).toBeNull();
+    expect((await call(f.participant, 'POST', self, { token })).data.reservation).toEqual(booking);
+    const input = { token, reservationId: booking.reservationId, count: 1, expectedCount: 0 };
+    clock = cutoff;
+    expect((await call(guest(), 'PUT', self, input)).statusCode).toBe(404);
+    expect((await call(f.participant, 'PUT', managed, input)).statusCode).toBe(403);
+    expect((await call(f.participant, 'PUT', self, { ...input, token: undefined })).statusCode).toBe(403);
+    expect(JSON.stringify(logs)).not.toContain(token);
+  });
+
+  it('checks in a group in parts on the JST event day and keeps both views in sync without changing stock', async () => {
+    const f = await fixture();
+    const { reservationId } = (await f.booking(f.participant, 2)).data;
+    const managed = f.managedPath + '/check-in';
+    const self = f.eventPath + '/check-in';
+    const { token } = (await call(f.operator, 'GET', managed)).data;
+    const input = { reservationId, expectedCount: 0, count: 1 };
+    clock = cutoff - 1;
+    expect((await call(f.operator, 'PUT', managed, input)).data.code).toBe('CHECK_IN_CLOSED');
+    clock = cutoff;
+    expect((await call(f.operator, 'PUT', managed, { ...input, count: 0.5 })).statusCode).toBe(400);
+    expect((await call(f.operator, 'PUT', managed, { ...input, count: 3 })).statusCode).toBe(409);
+    const first = (await call(f.operator, 'PUT', managed, input)).data;
+    expect(first.checkIn).toEqual({ count: 1, at: clock, method: 'operator' });
+    clock++;
+    expect((await call(f.participant, 'PUT', self, { ...input, token })).data.code).toBe('CONCURRENT_UPDATE');
+    expect((await call(f.operator, 'PUT', managed, input)).data.code).toBe('CONCURRENT_UPDATE');
+    expect((await call(f.operator, 'GET', managed)).data.reservations).toEqual([first]);
+    expect((await call(f.participant, 'PUT', self, { ...input, token, expectedCount: 1, count: 0 })).statusCode).toBe(403);
+    expect((await call(f.operator, 'PUT', managed, { ...input, count: 2 })).statusCode).toBe(409);
+    const path = f.managedPath + '/reservations/' + reservationId;
+    expect((await call(f.operator, 'POST', path + '/cancel')).data.code).toBe('ALREADY_CHECKED_IN');
+    expect((await call(f.operator, 'PATCH', path, { quantity: 1 })).data.code).toBe('ALREADY_CHECKED_IN');
+    expect((await call(f.participant, 'POST', '/me/reservations/' + reservationId + '/cancel')).data.code).toBe('ALREADY_CHECKED_IN');
+    clock = cutoff + 86_400_000 - 1;
+    const last = (await call(f.participant, 'PUT', self, { ...input, token, count: 2, expectedCount: 1 })).data;
+    expect(last.checkIn).toEqual({ count: 2, at: clock, method: 'self' });
+    expect((await call(f.operator, 'GET', managed)).data.reservations).toEqual([last]);
+    expect((await call(f.participant, 'GET', '/me/reservations')).data).toMatchObject([last]);
+    expect((await store.getEvent(f.event.eventId))?.booked).toBe(2);
+    clock++;
+    expect((await call(f.participant, 'PUT', self, { ...input, token })).data.code).toBe('CHECK_IN_CLOSED');
+  });
+
+  it('allows staff corrections, excludes cancelled bookings and refuses stale check-ins', async () => {
+    const f = await fixture();
+    const booking = (await f.booking()).data;
+    const managed = f.managedPath + '/check-in';
+    const { token } = (await call(f.operator, 'GET', managed)).data;
+    const input = { reservationId: booking.reservationId, expectedCount: 0, count: 1 };
+    clock = cutoff;
+    const results = await Promise.all([
+      call(f.operator, 'PUT', managed, input),
+      call(f.participant, 'PUT', f.eventPath + '/check-in', { ...input, token }),
+    ]);
+    expect(results.map(result => result.statusCode).sort()).toEqual([200, 409]);
+    expect((await call(f.participant, 'GET', '/me/reservations')).data[0].checkIn.count).toBe(1);
+    expect((await call(f.operator, 'PUT', managed, { ...input, expectedCount: 1, count: 0 })).data).toEqual(booking);
+    await call(f.operator, 'POST', f.managedPath + '/reservations/' + booking.reservationId + '/cancel');
+    expect((await call(f.operator, 'GET', managed)).data.reservations).toEqual([]);
+    expect((await call(f.operator, 'PUT', managed, input)).statusCode).toBe(404);
+    expect((await call(f.participant, 'PUT', f.eventPath + '/check-in', { ...input, token })).statusCode).toBe(404);
+  });
 });
