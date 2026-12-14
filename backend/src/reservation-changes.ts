@@ -34,6 +34,9 @@ export async function changeReservation(store: Store, action: Change, clock: () 
       if (quantity === undefined) return before;
       throw new ApiError(409, 'RESERVATION_CANCELLED', 'A cancelled reservation cannot be changed');
     }
+    if (before.checkIn) {
+      throw new ApiError(409, 'ALREADY_CHECKED_IN', 'A checked-in reservation cannot be changed');
+    }
     if (!entry.participantId) throw notFound();
     const current = managedEvent ?? await store.getEvent(before.eventId);
     if (!current) throw notFound();

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError, applyEventPatch, eventInput, eventView, publicFields, requiredText, type LiveEvent } from './events.js';
+import { checkInOpen, recordCheckIn } from './check-in.js';
 import { reserve } from './reservations.js';
 import { changeReservation } from './reservation-changes.js';
 import { eventPage, invitationDigest, issueInvitation } from './extensions.js';
@@ -154,6 +155,32 @@ export function createApi({ store, sessions, verifyLine, now, log, shareOrigin: 
         const band = await store.getBand(invitation.bandId);
         if (!band || !await store.updateInvitation(invitation, actor, now(), true)) throw invitationUnavailable();
         return response(200, band);
+      }
+
+      const reception = /^\/api\/v1\/(?:bands\/([\w-]+)\/)?events\/([\w-]+)\/check-in$/.exec(path);
+      if (reception) {
+        const [, bandId, eventId] = reception;
+        operation = bandId ? 'manage-check-in' : 'self-check-in';
+        if (bandId) await requireMembership(actor, bandId);
+        const input = method === 'GET' ? {} : bodyOf(request);
+        if (!bandId && !sessions.validCheckInToken(eventId, input.token)) {
+          throw new ApiError(403, 'INVALID_CHECK_IN_LINK', 'Invalid venue link');
+        }
+        const event = bandId ? await bandEvent(bandId, eventId) : await store.getEvent(eventId);
+        if (event?.publicationState !== 'published') throw notFound();
+        if (method === 'PUT') {
+          return response(200, await recordCheckIn(store, event, actor, Boolean(bandId), input, now));
+        }
+        const info = { event: publicFields(event), open: checkInOpen(event, now()) };
+        if (bandId && method === 'GET') {
+          const reservations = await store.listActiveReservations(eventId);
+          return response(200, { ...info, token: sessions.checkInToken(eventId), reservations });
+        }
+        if (!bandId && method === 'POST') {
+          const reservation = await store.getActiveReservation(eventId, actor);
+          return response(200, { ...info, reservation: reservation ?? null });
+        }
+        throw notFound();
       }
 
       const managedChange = /^\/api\/v1\/bands\/([\w-]+)\/events\/([\w-]+)\/reservations\/([\w-]+)(\/cancel)?$/.exec(path);

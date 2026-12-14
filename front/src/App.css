@@ -92,6 +92,7 @@
   background: white;
 }
 
+.reservation-app .open-reception,
 .reservation-app button {
   min-height: 2.75rem;
   padding: .6rem .95rem;
@@ -103,6 +104,8 @@
   cursor: pointer;
 }
 
+.reservation-app .open-reception { text-decoration: none; }
+.reservation-app .open-reception:hover,
 .reservation-app button:hover { background: #472c9a; }
 .reservation-app button:disabled { opacity: .65; cursor: wait; }
 

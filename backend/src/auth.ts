@@ -5,7 +5,15 @@ export function createSessionService(encodedKey: string) {
   if (key.length < 32) throw new Error('Session key must contain at least 32 bytes');
   const sign = (payload: string) => createHmac('sha256', key).update('session:' + payload).digest('base64url');
 
+  // Separate the venue link from both public event IDs and login credentials.
+  const checkInToken = (eventId: string) => createHmac('sha256', key).update('check-in:' + eventId).digest('base64url');
+
   return {
+    checkInToken,
+    validCheckInToken(eventId: string, token: unknown) {
+      return typeof token === 'string' && /^[\w-]{43}$/.test(token)
+        && timingSafeEqual(Buffer.from(token), Buffer.from(checkInToken(eventId)));
+    },
     issue(subject: string, now: number) {
       const participantId = createHash('sha256').update('line-participant:' + subject).digest('hex');
       const expiresAt = now + 60 * 60 * 1000;

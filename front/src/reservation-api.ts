@@ -21,10 +21,17 @@ export interface Reservation {
   reservationName: string;
   quantity: number;
   state: 'active' | 'cancelled';
+  checkIn?: { count: number; at: number; method: 'operator' | 'self' };
 }
 
 export const errors: Record<string, string> = {
   INVALID_PRICE: 'チケット料金は必須です。0円以上の整数で入力してください。',
+  CHECK_IN_CLOSED: '来場受付は公演当日（日本時間）のみ可能です。',
+  INVALID_CHECK_IN_LINK: '受付リンクが無効です。会場のNFCタグかQRコードを読み直してください。',
+  NO_ACTIVE_RESERVATION: '有効な取り置きがありません。受付スタッフにお声がけください。',
+  ALREADY_CHECKED_IN: '受付済みの取り置きは変更できません。',
+  CONCURRENT_UPDATE: '受付状況が変わりました。最新の人数をご確認ください。',
+  UNAUTHORIZED: 'ログインの有効期限が切れました。ページを再読み込みしてください。',
   CAPACITY_EXCEEDED: '残り枚数が足りません。',
   DEADLINE_PASSED: '受付は終了しました。',
   DUPLICATE_RESERVATION: '申し込み済みです。',
