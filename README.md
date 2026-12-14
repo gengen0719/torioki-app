@@ -143,3 +143,39 @@ aws cloudformation describe-events --region ap-northeast-1 \
 2. 現行コードから `ToriokiStaging` を synth します。生成されたテンプレートの `Resources` から `Data666C94C7` と `Frontend23D93C55` の定義だけを抜き出し、`DeletionPolicy` を保持します。Lambda のロググループも存在し、どのスタックにも管理されていない場合は `AppLogsC5DF83A6` を含めます。
 3. CloudFormation の **既存のリソースを使用（リソースのインポート）** で、抽出したテンプレートから `ToriokiStaging` を作成します。識別子はテーブルの `TableName`、バケットの `BucketName`、ロググループを含めた場合は `LogGroupName` に、各リソースの実名を指定します。変更セットで対象がインポートされることを確認してから実行します。
 4. `IMPORT_COMPLETE` 後にドリフトを確認し、GitHub Actions で `main` の **Reservation core** を実行します。通常のデプロイで残りのリソースが作成されます。
+
+## Staging の CloudWatch アラーム
+
+既存の `ToriokiStaging` の出力から配信 ID を読み、東京の `ToriokiStagingMonitoring` と米国東部（バージニア北部）の `ToriokiStagingEdgeMonitoring` に監視だけを配置します。`main` へのマージ後、**Reservation core** のアプリのスモークテストに続いて自動更新します。
+
+| 対象 | 5 分間の発報条件（初期値） | 最初に確認する箇所 |
+| --- | --- | --- |
+| Lambda Function URL | HTTP 5xx が 1 件以上 | API ログの `INTERNAL_ERROR`、設定読み込み失敗 |
+| Lambda | 実行エラーが 1 件以上 | タイムアウト、未捕捉例外 |
+| Lambda | スロットリングが 1 件以上 | 同時実行数とリージョンの上限 |
+| Lambda | 最大実行時間が 3 秒以上 | REPORT 行、外部 API と DB の応答時間 |
+| DynamoDB | 読み込み・書き込み別にスロットリングが 1 件以上（2 アラーム） | キーへの負荷集中、上限 |
+| CloudFront | 5xx 率が 1% 以上 | S3 と API のオリジン障害 |
+| CloudFront | リクエスト 20 件以上かつ 4xx 率が 25% 以上 | 静的ファイルの欠落、アクセス権と認証 |
+
+API は例外を捕捉して 500 を返す場合があるので、実行エラーと HTTP エラーを別々に評価します。遅延の初期値は実行ログ 66 件の最大約 1.11 秒とタイムアウト 10 秒を基に設定しました。低トラフィックを考慮して欠測は正常扱いです。リクエストが届かない障害の検出には、別途定期的な外形監視が必要です。
+
+### 反映と確認
+
+初回だけ、**Reservation core → deploy-staging → Deploy staging alarms** の通知またはジョブの Summary に表示される **Approve staging monitoring IAM policies** を開きます。ステージングアカウントで非公開のテンプレートをバージョン指定で読み取り（`s3:GetObjectVersion`）、CloudFormation でロールのポリシーを管理できる担当者が操作します。
+
+- `ToriokiStaging` の画面用 S3 バケットでバージョニングを有効にし、CloudFront からの読み取りを拒否した `_monitoring-approval/` に承認テンプレートを置きます。承認リンクはアップロード結果の `versionId` に固定し、取得できない場合は発行しません。このプレフィックスの現行版は 7 日、旧版は非現行になってから 1 日で期限切れになります。バージョニングはバケット全体に適用され、画面ファイルの旧版にも保存料金がかかります。
+- リンクには東京の `ToriokiStagingMonitoringAccess`、非公開 S3 テンプレート、既存ロール名が入力済みです。IAM の変更を確認し、承認チェックを入れてスタックを作成します。
+- GitHub Actions 用ロールには監視用 2 スタックの変更セット操作と参照、CloudFormation 実行ロールには東京・米国東部（バージニア北部）の `torioki-staging-*` アラームと `torioki-staging-alerts` トピックの管理を追加します。また、同リージョンで監視用の Purpose タグを指定した KMS キーの作成とタグ付けを許可します。各キーの管理権限は専用のキーポリシーで付与します。SNS の保存時暗号化に各リージョンで 1 本ずつ使用し、初期のキー固定料金は合計月額約 2 米ドルです。Codex のロールは変更しません。
+- 承認待ちは最大 15 分です。時間内なら自動で再開します。時間を過ぎた場合は作成完了後に **Reservation core** を再実行します。権限を取り消す場合は監視スタックを削除した後に権限スタックを削除します。
+
+各スタックの出力 `AlertTopicArn` に対し、SNS で運用担当の通知先を購読登録します。メールの場合は両方の確認メールで承認します。購読登録が完了するまで担当者には届きません。通知は ALARM 遷移時のみです。購読確認後は両リージョンで運用担当者と調整してテスト発報し、アラーム履歴で SNS アクションの成功、購読先での受信を確認します。
+
+~~~sh
+for region in ap-northeast-1 us-east-1; do
+  aws cloudwatch describe-alarms --region "$region" --alarm-name-prefix torioki-staging- \
+    --query 'MetricAlarms[].[AlarmName,StateValue,ActionsEnabled,AlarmActions]' --output table
+done
+~~~
+
+東京 6 件、米国東部 2 件のアクションが有効で、各通知先が同じリージョンの出力 ARN と一致することを確認します。通常のステージング操作後に CloudWatch でリクエスト数と実行時間のデータ到着を確認します。通知が多い場合は、同じ障害で API と CloudFront の両方が発報していないか、少数のリクエストでエラー率が上がっていないかを確認してしきい値を見直します。
