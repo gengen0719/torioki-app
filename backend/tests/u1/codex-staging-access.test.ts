@@ -9,6 +9,10 @@ describe('Staging read-only OIDC access', () => {
   const role = Resources[roleId].Properties;
   const statements = role.AssumeRolePolicyDocument.Statement;
 
+  it('does not require access to a CDK bootstrap parameter from CloudFormation', () => {
+    expect(Parameters.BootstrapVersion).toBeUndefined();
+  });
+
   it.each([{}, { stagingDevinOrgId: '' }])('keeps only Codex for %j', context => {
     const disabled = renderCodexStagingAccess(account, context);
     expect(disabled.Resources.DevinOidcProvider).toBeUndefined();

@@ -1,5 +1,5 @@
 import {
-  App, ArnFormat, CfnCondition, CfnOutput, CfnParameter, Fn, Stack, aws_iam as iam,
+  App, ArnFormat, CfnCondition, CfnOutput, CfnParameter, DefaultStackSynthesizer, Fn, Stack, aws_iam as iam,
 } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { stageRegion, stackName, stagingApiName, stagingDataName } from './staging.js';
@@ -7,6 +7,8 @@ import { stageRegion, stackName, stagingApiName, stagingDataName } from './stagi
 const codexIssuer = 'auth.openai.com';
 const devinIssuer = 'app.devin.ai';
 const audience = 'sts.amazonaws.com';
+export const stagingAccessStackName = 'ToriokiStagingCodexAccess';
+export const stagingAccessRoleName = 'torioki-codex-staging-read-only';
 
 function providerArn(stack: Stack, name: string, issuer: string) {
   const mode = new CfnParameter(stack, name + 'OidcProviderMode', {
@@ -29,8 +31,9 @@ function providerArn(stack: Stack, name: string, issuer: string) {
 }
 
 export function createCodexStagingAccessStack(app: App, account: string) {
-  const stack = new Stack(app, 'ToriokiStagingCodexAccess', {
+  const stack = new Stack(app, stagingAccessStackName, {
     env: { account, region: stageRegion },
+    synthesizer: new DefaultStackSynthesizer({ generateBootstrapVersionRule: false }),
   });
   const connection = new CfnParameter(stack, 'CodexConnectionId', {
     type: 'String',
@@ -38,7 +41,7 @@ export function createCodexStagingAccessStack(app: App, account: string) {
     description: 'OIDC connection ID for the Torioki Codex Cloud environment',
   });
   const role = new iam.Role(stack, 'CodexStagingReadOnlyRole', {
-    roleName: 'torioki-codex-staging-read-only',
+    roleName: stagingAccessRoleName,
     assumedBy: new iam.FederatedPrincipal(
       providerArn(stack, 'Codex', codexIssuer),
       { StringEquals: {

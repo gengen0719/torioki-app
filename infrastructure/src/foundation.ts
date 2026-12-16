@@ -1,5 +1,7 @@
 import { App, ArnFormat, CfnOutput, RemovalPolicy, Stack, aws_iam as iam, aws_s3 as s3 } from 'aws-cdk-lib';
+import { Template } from 'aws-cdk-lib/assertions';
 import { stageRegion, stackName } from './staging.js';
+import { stagingAccessRoleName, stagingAccessStackName } from './codex-staging-access.js';
 
 export const foundationStackName = 'ToriokiStagingFoundation';
 
@@ -45,6 +47,21 @@ export function createFoundationStack(app: App, props: FoundationProps) {
   const executionRole = new iam.Role(stack, 'CloudFormationExecutionRole', {
     assumedBy: new iam.ServicePrincipal('cloudformation.amazonaws.com'),
   });
+  const accessExecutionRole = new iam.Role(stack, 'StagingAccessExecutionRole', {
+    roleName: 'torioki-staging-access-execution',
+    assumedBy: new iam.ServicePrincipal('cloudformation.amazonaws.com'),
+    inlinePolicies: {
+      UpdateStagingTrust: new iam.PolicyDocument({
+        statements: [
+          new iam.PolicyStatement({
+            actions: ['iam:GetRole', 'iam:ListAttachedRolePolicies', 'iam:ListRolePolicies',
+              'iam:GetRolePolicy', 'iam:UpdateAssumeRolePolicy'],
+            resources: [stack.formatArn({ service: 'iam', region: '', resource: 'role', resourceName: stagingAccessRoleName })],
+          }),
+        ],
+      }),
+    },
+  });
 
   const stagingStackArn = stack.formatArn({
     service: 'cloudformation', resource: 'stack', resourceName: stackName + '/*',
@@ -69,6 +86,20 @@ export function createFoundationStack(app: App, props: FoundationProps) {
       }),
       new iam.PolicyStatement({
         actions: ['iam:PassRole'], resources: [executionRole.roleArn],
+        conditions: { StringEquals: { 'iam:PassedToService': 'cloudformation.amazonaws.com' } },
+      }),
+      new iam.PolicyStatement({
+        actions: ['cloudformation:DescribeStacks', 'cloudformation:DescribeChangeSet', 'cloudformation:ExecuteChangeSet',
+          'cloudformation:GetTemplateSummary'],
+        resources: [stack.formatArn({ service: 'cloudformation', resource: 'stack', resourceName: stagingAccessStackName + '/*' })],
+      }),
+      new iam.PolicyStatement({
+        actions: ['cloudformation:CreateChangeSet'],
+        resources: [stack.formatArn({ service: 'cloudformation', resource: 'stack', resourceName: stagingAccessStackName + '/*' })],
+        conditions: { ArnEquals: { 'cloudformation:RoleArn': accessExecutionRole.roleArn } },
+      }),
+      new iam.PolicyStatement({
+        actions: ['iam:PassRole'], resources: [accessExecutionRole.roleArn],
         conditions: { StringEquals: { 'iam:PassedToService': 'cloudformation.amazonaws.com' } },
       }),
       new iam.PolicyStatement({
@@ -163,4 +194,8 @@ export function createFoundationStack(app: App, props: FoundationProps) {
   new CfnOutput(stack, 'DeployRole', { value: deployRole.roleArn });
   new CfnOutput(stack, 'ExecutionRole', { value: executionRole.roleArn });
   return stack;
+}
+
+export function renderFoundation(props: FoundationProps) {
+  return Template.fromStack(createFoundationStack(new App({ autoSynth: false }), props));
 }
