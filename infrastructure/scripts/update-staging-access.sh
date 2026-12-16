@@ -20,7 +20,7 @@ if ! mode=$(aws cloudformation describe-stacks --stack-name "$stack" \
 fi
 case "$mode" in
   None|existing) ;;
-  *) echo '::error::ToriokiStagingCodexAccess must use the shared Devin OIDC provider before it can be updated by this workflow.'; exit 1 ;;
+  *) echo '::warning::Skipping the Devin trust update because ToriokiStagingCodexAccess does not use the shared Devin OIDC provider.'; exit 0 ;;
 esac
 
 npm run synth -- --quiet "$stack" -c "stagingDevinOrgId=${DEVIN_ORG_ID:-}"

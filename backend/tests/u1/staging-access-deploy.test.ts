@@ -45,8 +45,15 @@ it('synthesizes without Devin trust when the GitHub variable is unset', () => {
   expect(result.stdout).not.toContain('--parameter-overrides');
 });
 
-it.each(['create', 'missing'])('does not deploy in provider mode %s with an organization ID', mode => {
-  const result = update('org-example', mode);
+it('warns and skips the trust update without failing staging when the stack manages the provider', () => {
+  const result = update('org-example', 'create');
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain('::warning::Skipping the Devin trust update');
+  expect(result.stdout).not.toContain('cloudformation deploy');
+});
+
+it('fails when the trust update is configured but the stack does not exist', () => {
+  const result = update('org-example', 'missing');
   expect(result.status).toBe(1);
   expect(result.stdout).not.toContain('cloudformation deploy');
 });
