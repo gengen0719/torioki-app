@@ -164,6 +164,11 @@ jobs:
           curl --fail --silent --show-error "$frontend_origin/" --output /dev/null
           curl --fail --silent --show-error "$frontend_origin/events/smoke-test" --output /dev/null
       - if: steps.check-main.outputs.current == 'true'
+        name: Deploy staging read-only OIDC trust
+        env:
+          DEVIN_ORG_ID: ${{ vars.STAGING_DEVIN_ORG_ID }}
+        run: bash infrastructure/scripts/update-staging-access.sh
+      - if: steps.check-main.outputs.current == 'true'
         name: Deploy staging alarms (first run needs AWS approval)
         env:
           TORIOKI_DEPLOY_ROLE: ${{ vars.TORIOKI_DEPLOY_ROLE }}
