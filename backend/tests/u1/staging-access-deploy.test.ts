@@ -5,7 +5,7 @@ import { renderFoundation } from '../../../infrastructure/src/foundation.js';
 
 const account = '123456789012';
 
-function update(id: string, mode: string) {
+function update(id: string, mode: string, deployStatus = 0, eventsStatus = 0) {
   const script = fileURLToPath(new URL('../../../infrastructure/scripts/update-staging-access.sh', import.meta.url));
   return spawnSync('bash', ['-c', `
     aws() {
@@ -17,6 +17,10 @@ function update(id: string, mode: string) {
         echo "$MODE"
       else
         printf 'aws %s\\n' "$*"
+        case "$2" in
+          deploy) return "$DEPLOY_STATUS" ;;
+          describe-stack-events) return "$EVENTS_STATUS" ;;
+        esac
       fi
     }
     npm() { printf 'npm %s\\n' "$*"; }
@@ -24,7 +28,8 @@ function update(id: string, mode: string) {
     source "$1"
   `, 'access-test', script], {
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, TORIOKI_AWS_ACCOUNT: account, DEVIN_ORG_ID: id, MODE: mode },
+    env: { PATH: process.env.PATH, TORIOKI_AWS_ACCOUNT: account, DEVIN_ORG_ID: id, MODE: mode,
+      DEPLOY_STATUS: String(deployStatus), EVENTS_STATUS: String(eventsStatus) },
   });
 }
 
@@ -36,6 +41,15 @@ it('updates the existing stack with shared Devin OIDC while retaining Codex para
   expect(result.stdout).toContain('--role-arn arn:aws:iam::123456789012:role/torioki-staging-access-execution');
   expect(result.stdout).toContain('--parameter-overrides DevinOidcProviderMode=existing');
   expect(result.stdout).not.toMatch(/CodexConnectionId=|CodexOidcProviderMode=/);
+  expect(result.stdout).not.toContain('describe-stack-events');
+});
+
+it.each([0, 1])('reports failed stack events without masking the deployment failure (events exit %s)', eventsStatus => {
+  const result = update('org-example', 'existing', 254, eventsStatus);
+  expect(result.status, result.stderr).toBe(254);
+  expect(result.stdout).toContain('aws cloudformation describe-stack-events --stack-name ToriokiStagingCodexAccess');
+  expect(result.stdout).toContain("ends_with(ResourceStatus, '_FAILED')");
+  expect(result.stdout.includes('::warning::Could not retrieve staging OIDC stack events.')).toBe(eventsStatus !== 0);
 });
 
 it('synthesizes without Devin trust when the GitHub variable is unset', () => {
@@ -75,17 +89,23 @@ it('scopes the GitHub access change set and its execution role to the read-only 
   expect(roleStatements[0]).toEqual({
     Effect: 'Allow',
     Action: ['iam:GetRole', 'iam:ListAttachedRolePolicies', 'iam:ListRolePolicies',
-      'iam:GetRolePolicy', 'iam:UpdateAssumeRolePolicy'],
+      'iam:GetRolePolicy', 'iam:UpdateAssumeRolePolicy', 'iam:ListRoleTags', 'iam:TagRole',
+      'iam:UntagRole', 'iam:DeleteRolePolicy', 'iam:DeleteRole'],
     Resource: { 'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' }, ':iam::123456789012:role/torioki-codex-staging-read-only']] },
   });
   expect(roleStatements).toHaveLength(1);
   const policy = Object.values(template.findResources('AWS::IAM::Policy'))
     .find(resource => resource.Properties.PolicyName.startsWith('DeployPolicy'))!;
+  const accessStackArn = { 'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' },
+    ':cloudformation:ap-northeast-1:123456789012:stack/ToriokiStagingCodexAccess/*']] };
+  expect(policy.Properties.PolicyDocument.Statement).toContainEqual(expect.objectContaining({
+    Action: expect.arrayContaining(['cloudformation:DescribeStackEvents']),
+    Resource: accessStackArn,
+  }));
   expect(policy.Properties.PolicyDocument.Statement).toContainEqual({
     Effect: 'Allow',
     Action: 'cloudformation:CreateChangeSet',
-    Resource: { 'Fn::Join': ['', ['arn:', { Ref: 'AWS::Partition' },
-      ':cloudformation:ap-northeast-1:123456789012:stack/ToriokiStagingCodexAccess/*']] },
+    Resource: accessStackArn,
     Condition: { ArnEquals: { 'cloudformation:RoleArn': { 'Fn::GetAtt': [roleId, 'Arn'] } } },
   });
 });

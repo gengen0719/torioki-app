@@ -55,7 +55,8 @@ export function createFoundationStack(app: App, props: FoundationProps) {
         statements: [
           new iam.PolicyStatement({
             actions: ['iam:GetRole', 'iam:ListAttachedRolePolicies', 'iam:ListRolePolicies',
-              'iam:GetRolePolicy', 'iam:UpdateAssumeRolePolicy'],
+              'iam:GetRolePolicy', 'iam:UpdateAssumeRolePolicy', 'iam:ListRoleTags', 'iam:TagRole',
+              'iam:UntagRole', 'iam:DeleteRolePolicy', 'iam:DeleteRole'],
             resources: [stack.formatArn({ service: 'iam', region: '', resource: 'role', resourceName: stagingAccessRoleName })],
           }),
         ],
@@ -90,7 +91,7 @@ export function createFoundationStack(app: App, props: FoundationProps) {
       }),
       new iam.PolicyStatement({
         actions: ['cloudformation:DescribeStacks', 'cloudformation:DescribeChangeSet', 'cloudformation:ExecuteChangeSet',
-          'cloudformation:GetTemplateSummary'],
+          'cloudformation:DescribeStackEvents', 'cloudformation:GetTemplateSummary'],
         resources: [stack.formatArn({ service: 'cloudformation', resource: 'stack', resourceName: stagingAccessStackName + '/*' })],
       }),
       new iam.PolicyStatement({

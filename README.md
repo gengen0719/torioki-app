@@ -112,6 +112,19 @@ initialize:
 
 新しい Devin セッションで上記の AWS CLI コマンドを実行し、ロール名と閲覧範囲を確認します。両方の GitHub 設定から変数を削除すると、次の staging デプロイで Devin の信頼条件だけが削除されます。Codex 接続 ID と Codex のプロバイダー設定は維持されます。専用スタックが Devin プロバイダーを作成・管理している場合は警告を出して信頼設定の更新だけをスキップし、残りのデプロイを続行します。管理者が先にプロバイダーの所有権を整理してください。
 
+#### OIDC スタックがロールバックまたは削除に失敗した場合
+
+手順 1 で更新版の `ToriokiStagingFoundation` を反映してから、同じ管理用プロファイルで `ToriokiStagingCodexAccess` の失敗イベントを確認します。`UPDATE_ROLLBACK_FAILED` なら、原因を解消してから `aws cloudformation continue-update-rollback --stack-name ToriokiStagingCodexAccess --region ap-northeast-1` を実行し、`UPDATE_ROLLBACK_COMPLETE` を待ちます。削除は不要です。
+
+`DELETE_FAILED` で削除を続ける場合は、先に元の `CodexConnectionId` と `CodexOidcProviderMode` を控えます。スタックが他で利用中の OIDC プロバイダーを所有していないことを確認してから、以下を実行します。削除から再作成までは Codex と Devin の取り置きログ参照が止まります。
+
+```bash
+aws cloudformation delete-stack --stack-name ToriokiStagingCodexAccess --region ap-northeast-1
+aws cloudformation wait stack-delete-complete --stack-name ToriokiStagingCodexAccess --region ap-northeast-1
+```
+
+削除が完了したら、上記の Codex 手順の `deploy-staging-access.sh` で再作成します。元の Codex パラメータと、GitHub と同じ `STAGING_DEVIN_ORG_ID` を設定し、`--parameters DevinOidcProviderMode=existing` を追加します。共有プロバイダーを削除・再作成しないでください。自動デプロイ用の実行ロールには新規ロールの作成や権限ポリシーの書き込みを許可していないため、再作成や権限ポリシーの変更は管理用プロファイルで行います。
+
 ### Lambda ZIP のアップロードで `NoSuchBucket` が出た場合
 
 GitHub の staging 環境変数 `TORIOKI_ARTIFACT_BUCKET` を、東京リージョンの `ToriokiStagingFoundation` の出力 `ArtifactBucket` と照合します。出力先のバケットが存在する場合は、環境変数をその名前に更新します。

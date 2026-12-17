@@ -30,7 +30,15 @@ parameters=()
 if [[ -n "${DEVIN_ORG_ID:-}" ]]; then
   parameters+=(--parameter-overrides DevinOidcProviderMode=existing)
 fi
-aws cloudformation deploy --stack-name "$stack" \
+if aws cloudformation deploy --stack-name "$stack" \
   --template-file "cdk.out/$stack.template.json" --tags "${deploy_tags[@]}" \
   --capabilities CAPABILITY_NAMED_IAM --role-arn "$role" \
-  --no-fail-on-empty-changeset "${parameters[@]}"
+  --no-fail-on-empty-changeset "${parameters[@]}"; then
+  exit 0
+else
+  status=$?
+fi
+aws cloudformation describe-stack-events --stack-name "$stack" \
+  --query "StackEvents[?ends_with(ResourceStatus, '_FAILED')].[Timestamp,LogicalResourceId,ResourceStatus,ResourceStatusReason] | [:15]" \
+  --output table || echo '::warning::Could not retrieve staging OIDC stack events.'
+exit "$status"
