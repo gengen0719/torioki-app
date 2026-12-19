@@ -1,5 +1,7 @@
 # torioki-app
 
+- [画面構成とユースケース別の導線](docs/screen-flow.md)
+
 ## SonarCloud
 
 SonarQube Cloud（sonarcloud.io）で GitHub リポジトリからプロジェクトをインポートし、PR に結果を表示できるように連携します。プロジェクトの **Administration → Analysis Method** では Automatic Analysis を無効にし、GitHub Actions による解析を使います。
