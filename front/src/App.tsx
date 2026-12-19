@@ -486,7 +486,7 @@ function App() {
               await saveManagedImage(managedEvent.eventId, await uploadImage(managedBand, file));
             })}>
               <EventImageInput required />
-              <button>公演画像を保存</button>
+              <button type="submit">公演画像を保存</button>
             </form>
             {managedEvent.imageUrl && <div className="panel-body">
               <button className="button-danger" type="button" onClick={() => {
