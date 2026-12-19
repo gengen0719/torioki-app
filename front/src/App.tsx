@@ -490,7 +490,7 @@ function App() {
             </form>
             {managedEvent.imageUrl && <div className="panel-body">
               <button className="button-danger" type="button" onClick={() => {
-                if (!confirm('公演から画像を外しますか？ 画像自体は削除されず、画像のURLからは引き続き閲覧できます。')) return;
+                if (!confirm('公演から画像を外しますか？')) return;
                 run(() => saveManagedImage(managedEvent.eventId, null));
               }}>公演から画像を外す</button>
             </div>}

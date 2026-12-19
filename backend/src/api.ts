@@ -4,7 +4,7 @@ import { checkInOpen, recordCheckIn } from './check-in.js';
 import { reserve } from './reservations.js';
 import { changeReservation } from './reservation-changes.js';
 import { eventPage, invitationDigest, issueInvitation } from './extensions.js';
-import { uploadEventImage, type ImageStore } from './images.js';
+import { deleteEventImage, uploadEventImage, type ImageStore } from './images.js';
 import type { createSessionService, createLineVerifier } from './auth.js';
 import type { Store } from './store.js';
 
@@ -233,7 +233,19 @@ export function createApi({ store, imageStore, sessions, verifyLine, now, log, s
             const event = patch
               ? applyEventPatch(current, patch)
               : { ...current, publicationState: 'published' as const, revision: current.revision + 1 };
-            if (await store.updateEvent(actor, event)) return response(200, eventFields(event));
+            if (await store.updateEvent(actor, event)) {
+              if (imageStore && current.imageUrl && current.imageUrl !== event.imageUrl) {
+                try {
+                  await deleteEventImage(imageStore, bandId, current.imageUrl);
+                } catch {
+                  log({
+                    requestId: request.requestId ?? randomUUID(), operation: 'event-image-delete',
+                    outcome: 'IMAGE_DELETE_FAILED', timestamp: new Date(now()).toISOString(),
+                  });
+                }
+              }
+              return response(200, eventFields(event));
+            }
             await requireMembership(actor, bandId);
           }
           throw new ApiError(409, 'CONCURRENT_UPDATE', 'The event changed while it was being updated');

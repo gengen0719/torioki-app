@@ -90,6 +90,10 @@ export function createStagingStack(app: App, props: StageProps) {
     resources: [frontendBucket.arnForObjects(imagePrefix + '*')],
   }));
   fn.addToRolePolicy(new iam.PolicyStatement({
+    actions: ['s3:DeleteObject'],
+    resources: [frontendBucket.arnForObjects(imagePrefix + '*')],
+  }));
+  fn.addToRolePolicy(new iam.PolicyStatement({
     actions: [
       'dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:Scan', 'dynamodb:UpdateItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem', 'dynamodb:ConditionCheckItem',
     ],
