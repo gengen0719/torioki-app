@@ -16,6 +16,20 @@ describe('event registration and publication', () => {
     expect(() => eventInput({ ...input, reservationDeadlineDate: '2027-02-29' })).toThrow();
     expect(() => eventInput({ ...input, capacity: 0 })).toThrow();
   });
+  it('sets, preserves, and clears the optional image', () => {
+    const imageUrl = '/event-images/b1/photo.webp';
+    const withImage = applyEventPatch(event, { imageUrl });
+    expect(eventInput({ ...input, imageUrl }, 'b1')).toMatchObject({ imageUrl });
+    expect(eventView(withImage, false, 0)).toMatchObject({ imageUrl });
+    expect(applyEventPatch(withImage, { title: 'Updated live', imageUrl: undefined })).toMatchObject({ imageUrl });
+    expect(applyEventPatch(withImage, { imageUrl: null })).not.toHaveProperty('imageUrl');
+    expect(eventView({ ...event, imageUrl: undefined }, false, 0)).not.toHaveProperty('imageUrl');
+  });
+  it.each(['', 5, 'https://example.com/photo.png', '/event-images/b2/photo.png', '/event-images/b1/photo.png\n',
+    '/event-images/b1/../photo.png', '/event-images/b1/photo.png?x=1'])('rejects invalid image URL %j', imageUrl => {
+    expect(() => eventInput({ ...input, imageUrl }, 'b1')).toThrow(expect.objectContaining({ code: 'INVALID_IMAGE' }));
+    expect(() => applyEventPatch(event, { imageUrl })).toThrow(expect.objectContaining({ code: 'INVALID_IMAGE' }));
+  });
   it('exposes the price after creation and allows setting it on an existing published event', () => {
     const draft = eventInput({ ...input, price: 2500 });
     expect(eventView({ ...event, ...draft }, false, 0).price).toBe(2500);

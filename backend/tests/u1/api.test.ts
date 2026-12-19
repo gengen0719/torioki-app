@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createApi } from '../../src/api.js';
 import { createSessionService } from '../../src/auth.js';
+import { createImageStore } from '../../src/images.js';
+import type { S3Client } from '@aws-sdk/client-s3';
+import type { LiveEvent } from '../../src/events.js';
 import type { Store } from '../../src/store.js';
 
 const session = createSessionService(Buffer.alloc(32, 1).toString('base64url'));
@@ -15,6 +18,89 @@ const api = createApi({
   verifyLine: async () => 'line',
   now: () => 2,
   log: vi.fn(),
+});
+
+describe('event images', () => {
+  const png = Buffer.from('89504e470d0a1a0a', 'hex');
+  const imagePath = '/api/v1/bands/b/event-images';
+  const eventsPath = '/api/v1/bands/b/events';
+  function setup(member = true, configured = true) {
+    let event: LiveEvent;
+    const send = vi.fn(async () => ({}));
+    const api = createApi({
+      store: {
+        getBandMembership: async () => member,
+        createEvent: async (_: string, value: LiveEvent) => { event = value; return true; },
+        updateEvent: async (_: string, value: LiveEvent) => { event = value; return true; },
+        getEvent: async () => event,
+        listEvents: async () => [event],
+        listFollows: async () => [{ bandId: 'b' }],
+        hasReservation: async () => false,
+      } as unknown as Store,
+      imageStore: configured ? createImageStore({ send } as unknown as S3Client, 'web', 'event-images/') : undefined,
+      sessions: session, verifyLine: async () => 'line', now: () => 2, log: vi.fn(),
+    });
+    return {
+      send,
+      request: async (method: string, path: string, payload?: unknown, authorized = true) =>
+        api({ method, path, authorization: authorized ? 'Bearer ' + token : undefined, body: JSON.stringify(payload) }),
+    };
+  }
+
+  it('uploads an image and displays its URL on the created, published and listed event until cleared', async () => {
+    const { request, send } = setup();
+    const uploaded = await request('POST', imagePath, { contentType: 'image/png', data: png.toString('base64') });
+    expect(uploaded.statusCode).toBe(201);
+    const { imageUrl } = JSON.parse(uploaded.body);
+    expect(imageUrl).toMatch(/^\/event-images\/b\/[a-f0-9-]{36}\.png$/);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ input: {
+      Bucket: 'web', Key: imageUrl.slice(1), Body: png, ContentType: 'image/png',
+      CacheControl: 'public, max-age=31536000, immutable',
+    } }));
+
+    const created = await request('POST', eventsPath, {
+      title: 'Live', venue: 'Hall', eventAt: '2027-03-21T03:00:00Z',
+      reservationDeadlineDate: '2027-03-20', capacity: 12, price: 2500, imageUrl,
+    });
+    expect(created.statusCode).toBe(201);
+    const { eventId } = JSON.parse(created.body);
+    expect(JSON.parse(created.body)).toMatchObject({ imageUrl });
+    const detail = eventsPath + '/' + eventId;
+    expect((await request('POST', detail + '/publish')).statusCode).toBe(200);
+    expect(JSON.parse((await request('GET', eventsPath)).body)).toMatchObject([{ imageUrl }]);
+    expect(JSON.parse((await request('GET', '/api/v1/events')).body)).toMatchObject([{ imageUrl }]);
+    expect(JSON.parse((await request('GET', '/api/v1/events/' + eventId)).body)).toMatchObject({ imageUrl });
+    expect(JSON.parse((await request('PATCH', detail, { imageUrl: null })).body)).not.toHaveProperty('imageUrl');
+    expect(JSON.parse((await request('GET', '/api/v1/events/' + eventId)).body)).not.toHaveProperty('imageUrl');
+  });
+
+  it('rejects missing sessions, nonmembers, unconfigured storage and storage errors', async () => {
+    const payload = { contentType: 'image/png', data: png.toString('base64') };
+    const { request, send } = setup();
+    expect((await request('POST', imagePath, payload, false)).statusCode).toBe(401);
+    expect((await setup(false).request('POST', imagePath, payload)).statusCode).toBe(403);
+    expect((await setup(true, false).request('POST', imagePath, payload)).statusCode).toBe(503);
+    expect(send).not.toHaveBeenCalled();
+    send.mockRejectedValueOnce(new Error('bucket detail'));
+    const failed = await request('POST', imagePath, payload);
+    expect(failed.statusCode).toBe(500);
+    expect(failed.body).not.toContain('bucket detail');
+  });
+
+  it.each([
+    ['image/svg+xml', () => png.toString('base64')],
+    ['image/png', () => ''],
+    ['image/png', () => png.toString('base64') + '!'],
+    ['image/jpeg', () => png.toString('base64')],
+    ['image/webp', () => Buffer.from('RIFF0000WAVE').toString('base64')],
+    ['image/png', () => Buffer.concat([png, Buffer.alloc(2 * 1024 * 1024 - png.length + 1)]).toString('base64')],
+  ])('rejects invalid %s upload data', async (contentType, data) => {
+    const { request, send } = setup();
+    const result = await request('POST', imagePath, { contentType, data: data() });
+    expect(result.statusCode).toBe(400);
+    expect(JSON.parse(result.body)).toMatchObject({ code: 'INVALID_IMAGE' });
+    expect(send).not.toHaveBeenCalled();
+  });
 });
 
 describe('the screen API boundary', () => {

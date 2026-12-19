@@ -207,6 +207,38 @@
 
 .reservation-app .event-link:hover { border-color: #b9a5e8; background: #faf8fe; }
 
+.reservation-app .event-link-with-image {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.event-image-thumbnail,
+.event-image-hero,
+.event-image-preview {
+  display: block;
+  max-width: 100%;
+  border-radius: .65rem;
+}
+
+.event-image-thumbnail {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: clamp(8rem, 42vw, 13rem);
+  object-fit: cover;
+}
+
+.event-image-hero {
+  width: 100%;
+  max-height: min(34rem, 72vh);
+  object-fit: contain;
+  background: #faf8fe;
+  margin-bottom: 1rem;
+}
+
+.event-image-field { grid-column: 1 / -1; min-width: 0; }
+.event-image-field p { color: var(--ink-muted); font-size: .85rem; margin: .35rem 0 0; }
+.event-image-preview { max-height: 12rem; object-fit: contain; margin: .6rem 0; }
+
 .event-date {
   flex: none;
   min-width: 4.2rem;

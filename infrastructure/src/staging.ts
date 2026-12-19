@@ -65,6 +65,7 @@ export function createStagingStack(app: App, props: StageProps) {
     assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
   });
   appLog.grantWrite(apiRole);
+  const imagePrefix = 'event-images/';
   const fn = new lambda.Function(stack, 'Api', {
     functionName: stagingApiName,
     handler: 'handler.handler',
@@ -79,9 +80,15 @@ export function createStagingStack(app: App, props: StageProps) {
       LINE_CHANNEL_ID: props.channelId,
       SESSION_KEY_PARAMETER: sessionParameter,
       SHARE_ORIGIN: origin?.origin ?? '',
+      IMAGE_BUCKET: frontendBucket.bucketName,
+      IMAGE_PREFIX: imagePrefix,
     },
   });
 
+  fn.addToRolePolicy(new iam.PolicyStatement({
+    actions: ['s3:PutObject'],
+    resources: [frontendBucket.arnForObjects(imagePrefix + '*')],
+  }));
   fn.addToRolePolicy(new iam.PolicyStatement({
     actions: [
       'dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:Scan', 'dynamodb:UpdateItem', 'dynamodb:PutItem', 'dynamodb:DeleteItem', 'dynamodb:ConditionCheckItem',

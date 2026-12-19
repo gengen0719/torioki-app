@@ -7,6 +7,8 @@ import type { Band, LiveEvent, Reservation } from './reservation-api';
 import { scopedResult } from './scoped-results';
 import type { ScopedResults } from './scoped-results';
 import { Reception, SelfCheckIn } from './CheckIn';
+import { EventImageInput } from './EventImageInput';
+import { resizeEventImage } from './event-image';
 import './App.css';
 
 const liffId = import.meta.env.VITE_TORIOKI_LIFF_ID;
@@ -72,6 +74,18 @@ async function signIn() {
   await api.authenticate(idToken);
 }
 
+async function uploadImage(bandId: string, file: File) {
+  const { contentType, data } = await resizeEventImage(file);
+  const { data: uploaded } = await api.request<{ imageUrl: string }>(
+    '/bands/' + bandId + '/event-images', 'POST', { contentType, data },
+  );
+  return uploaded.imageUrl;
+}
+
+function EventImage({ event }: { event: LiveEvent }) {
+  return event.imageUrl ? <img className="event-image-hero" src={event.imageUrl} alt={event.title} /> : null;
+}
+
 function App() {
   const [target, setTarget] = useState(() => launchTarget(new URL(location.href)));
   const [bands, setBands] = useState<Band[]>([]);
@@ -89,6 +103,7 @@ function App() {
   const hasEventList = useRef(false);
   const [managedBand, setManagedBand] = useState('');
   const [managedEvent, setManagedEvent] = useState<LiveEvent>();
+  const [draftImageReset, setDraftImageReset] = useState(0);
   const [invite, setInvite] = useState<Invitation & { inviteUrl: string }>();
   const [invitationResults, setInvitationResults] = useState<ScopedResults<Invitation[]>>();
   const [next, setNext] = useState<string | null>(null);
@@ -256,13 +271,23 @@ function App() {
       run(() => handler(data, form));
     };
   }
+
+  async function saveManagedImage(eventId: string, imageUrl: string | null) {
+    const { data: updated } = await api.request<LiveEvent>(eventsPath + '/' + eventId, 'PATCH', { imageUrl });
+    setManagedEvent(updated);
+    setManagedEvents(previous => previous?.map(item => item.eventId === updated.eventId ? updated : item));
+    setEvents(previous => previous.map(item => item.eventId === updated.eventId
+      ? { ...item, imageUrl: updated.imageUrl } : item));
+    setStatus(imageUrl ? '公演画像を保存しました。' : '公演から画像を外しました。');
+  }
+
   const activeScreen = target.kind === 'invite' ? null : screen;
   const statusMessage = status || (!ready ? 'LINEに接続しています…' : busy ? '処理中…' : '');
 
   function eventButton(item: LiveEvent, operator = false) {
     const triggerId = `${operator ? 'managed' : 'followed'}-event-${item.eventId}`;
     return <li key={item.eventId}>
-      <button id={triggerId} className="event-link" onClick={() => {
+      <button id={triggerId} className={item.imageUrl ? 'event-link event-link-with-image' : 'event-link'} onClick={() => {
         const position = { triggerId, scrollY: window.scrollY };
         run(async () => {
           const detail = operator ? item : (await api.request<LiveEvent>('/events/' + item.eventId)).data;
@@ -274,6 +299,7 @@ function App() {
           } else setEvent(detail);
         });
       }}>
+        {item.imageUrl && <img className="event-image-thumbnail" src={item.imageUrl} alt="" loading="lazy" />}
         <span className="event-date">
           <time dateTime={item.eventAt}>{new Intl.DateTimeFormat('ja-JP', {
             month: 'short', day: 'numeric', timeZone: 'Asia/Tokyo',
@@ -379,6 +405,7 @@ function App() {
           <h2 ref={heading} tabIndex={-1}>{event.title}</h2>
           <p className="event-meta">{event.venue} · <time dateTime={event.eventAt}>{reservationDateTime.format(new Date(event.eventAt))}</time></p>
           <p className="event-meta">チケット料金（1枚） {yen.format(event.price)}</p>
+          <EventImage event={event} />
           <p className={event.canReserve ? "availability availability-open" : "availability"}>{event.canReserve ? `受付中 · 残り${event.remainingQuantity}枚` : errors[event.unavailableReason ?? ''] ?? '現在は申し込めません。'}</p>
           <button className="button-secondary" onClick={() => run(async () => {
             const following = follows.some(band => band.bandId === event.bandId);
@@ -422,6 +449,7 @@ function App() {
           <button className="button-secondary back-button" onClick={returnToList}>‹ 登録済みの公演へ</button>
           <h2 ref={heading} tabIndex={-1}>{managedEvent.title}</h2>
           <p className="event-meta">{managedEvent.publicationState === 'published' ? '公開済み' : '下書き'}</p>
+          <EventImage event={managedEvent} />
           <div className="action-row">
             {managedEvent.publicationState !== 'published' && <button onClick={() => {
               if (!confirm(`「${managedEvent.title}」を公開しますか？`)) return;
@@ -450,6 +478,23 @@ function App() {
               <button>チケット料金を保存</button>
             </form>
           </details>
+          <details className="management-group management-panel">
+            <summary>{managedEvent.imageUrl ? '公演画像を変更' : '公演画像を設定'}</summary>
+            <form key={managedEvent.eventId + ':' + (managedEvent.imageUrl ?? '')} onSubmit={submit(async data => {
+              const file = data.get('image');
+              if (!(file instanceof File)) return;
+              await saveManagedImage(managedEvent.eventId, await uploadImage(managedBand, file));
+            })}>
+              <EventImageInput required />
+              <button type="submit">公演画像を保存</button>
+            </form>
+            {managedEvent.imageUrl && <div className="panel-body">
+              <button className="button-danger" type="button" onClick={() => {
+                if (!confirm('公演から画像を外しますか？ 画像自体は削除されず、画像のURLからは引き続き閲覧できます。')) return;
+                run(() => saveManagedImage(managedEvent.eventId, null));
+              }}>公演から画像を外す</button>
+            </div>}
+          </details>
           <div className="management-group">
             <div className="section-heading">
               <h3>取り置き一覧</h3>
@@ -467,12 +512,17 @@ function App() {
               <summary>公演の下書きを作成</summary>
               <form onSubmit={submit(async (data, form) => {
                 const date = String(data.get('eventAt'));
+                const eventAt = new Date(date + '+09:00').toISOString();
+                const file = data.get('image');
+                const imageUrl = file instanceof File && file.name ? await uploadImage(managedBand, file) : undefined;
                 await api.request(eventsPath, 'POST', {
-                  title: data.get('title'), venue: data.get('venue'), eventAt: new Date(date + '+09:00').toISOString(),
+                  title: data.get('title'), venue: data.get('venue'), eventAt,
                   reservationDeadlineDate: data.get('deadline'), capacity: Number(data.get('capacity')),
                   price: Number(data.get('price') || NaN),
+                  imageUrl,
                 });
                 form.reset();
+                setDraftImageReset(previous => previous + 1);
                 setManagedEvents((await api.request<LiveEvent[]>(eventsPath)).data);
                 setStatus('公演の下書きを作成しました。');
               })}>
@@ -482,6 +532,7 @@ function App() {
                 <label>締切日 <input name="deadline" type="date" required /></label>
                 <label>上限枚数 <input name="capacity" type="number" inputMode="numeric" min="1" required /></label>
                 <PriceInput />
+                <EventImageInput key={draftImageReset} />
                 <button>下書きを作成</button>
               </form>
             </details>

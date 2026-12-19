@@ -4,6 +4,7 @@ import { checkInOpen, recordCheckIn } from './check-in.js';
 import { reserve } from './reservations.js';
 import { changeReservation } from './reservation-changes.js';
 import { eventPage, invitationDigest, issueInvitation } from './extensions.js';
+import { uploadEventImage, type ImageStore } from './images.js';
 import type { createSessionService, createLineVerifier } from './auth.js';
 import type { Store } from './store.js';
 
@@ -19,6 +20,7 @@ interface Request {
 
 interface Dependencies {
   store: Store;
+  imageStore?: ImageStore;
   sessions: ReturnType<typeof createSessionService>;
   verifyLine: ReturnType<typeof createLineVerifier>;
   now: () => number;
@@ -52,7 +54,7 @@ const notFound = () => new ApiError(404, 'NOT_FOUND', 'Resource not found');
 const forbidden = () => new ApiError(403, 'FORBIDDEN', 'Band management access is required');
 const unauthorized = () => new ApiError(401, 'UNAUTHORIZED', 'A valid session is required');
 
-export function createApi({ store, sessions, verifyLine, now, log, shareOrigin: configuredShareOrigin }: Dependencies) {
+export function createApi({ store, imageStore, sessions, verifyLine, now, log, shareOrigin: configuredShareOrigin }: Dependencies) {
   async function requireMembership(actor: string, bandId: string) {
     if (!await store.getBandMembership(actor, bandId)) throw forbidden();
   }
@@ -196,6 +198,15 @@ export function createApi({ store, sessions, verifyLine, now, log, shareOrigin: 
         }
       }
 
+      const imageRoute = /^\/api\/v1\/bands\/([\w-]+)\/event-images$/.exec(path);
+      if (imageRoute && method === 'POST') {
+        operation = 'event-image-upload';
+        const [, bandId] = imageRoute;
+        await requireMembership(actor, bandId);
+        if (!imageStore) throw new ApiError(503, 'IMAGE_UPLOAD_UNAVAILABLE', 'Image uploads are unavailable');
+        return response(201, await uploadEventImage(imageStore, bandId, bodyOf(request)));
+      }
+
       const managedRoute = /^\/api\/v1\/bands\/([\w-]+)\/events(?:\/([\w-]+)(?:\/(publish|reservations))?)?$/.exec(path);
       if (managedRoute) {
         operation = 'managed-events';
@@ -204,7 +215,7 @@ export function createApi({ store, sessions, verifyLine, now, log, shareOrigin: 
         if (!eventId && method === 'GET') return response(200, (await store.listEvents(bandId)).map(eventFields));
         if (!eventId && method === 'POST') {
           const event: LiveEvent = {
-            ...eventInput(bodyOf(request)), bandId, eventId: randomUUID(),
+            ...eventInput(bodyOf(request), bandId), bandId, eventId: randomUUID(),
             booked: 0, revision: 1, publicationState: 'draft',
           };
           if (!await store.createEvent(actor, event)) throw forbidden();
