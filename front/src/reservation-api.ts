@@ -8,6 +8,7 @@ export interface LiveEvent {
   eventAt: string;
   reservationDeadlineDate: string;
   publicationState: string;
+  imageUrl?: string;
   shareUrl?: string;
   canReserve?: boolean;
   unavailableReason?: string | null;
@@ -25,6 +26,8 @@ export interface Reservation {
 }
 
 export const errors: Record<string, string> = {
+  INVALID_IMAGE: '画像を読み込めないか、変換後のサイズが大きすぎます。別のJPEG・PNG・WebP画像を選んでください。',
+  IMAGE_UPLOAD_UNAVAILABLE: '現在、公演画像をアップロードできません。時間をおいて再度お試しください。',
   INVALID_PRICE: 'チケット料金は必須です。0円以上の整数で入力してください。',
   CHECK_IN_CLOSED: '来場受付は公演当日（日本時間）のみ可能です。',
   INVALID_CHECK_IN_LINK: '受付リンクが無効です。会場のNFCタグかQRコードを読み直してください。',

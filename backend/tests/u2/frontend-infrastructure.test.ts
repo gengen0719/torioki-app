@@ -10,6 +10,22 @@ describe('ステージングのLIFF配信', () => {
     PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true },
   }));
   it('専用CloudFrontから配信する', () => expect(resource('AWS::CloudFront::Distribution')).toBeDefined());
+  it('stores event images in the existing frontend bucket with a prefix-scoped Lambda policy', () => {
+    const buckets = Object.entries(template.Resources).filter(([, item]) =>
+      (item as { Type: string }).Type === 'AWS::S3::Bucket');
+    expect(buckets).toHaveLength(1);
+    const [bucket] = buckets[0];
+    expect(resource('AWS::Lambda::Function')).toMatchObject({
+      Environment: { Variables: { IMAGE_BUCKET: { Ref: bucket }, IMAGE_PREFIX: 'event-images/' } },
+    });
+    const policies = resources.filter(item => item.Type === 'AWS::IAM::Policy');
+    const statements = policies.flatMap(item => (item.Properties.PolicyDocument as { Statement: { Action: string | string[]; Resource: unknown }[] }).Statement);
+    expect(statements.filter(item => item.Action.includes('s3:PutObject'))).toEqual([{
+      Action: 's3:PutObject',
+      Effect: 'Allow',
+      Resource: { 'Fn::Join': ['', [{ 'Fn::GetAtt': [bucket, 'Arn'] }, '/event-images/*']] },
+    }]);
+  });
   it('CloudFrontからだけIAM認証付きの関数URLへアクセスさせる', () => {
     expect(resource('AWS::Lambda::Url')).toMatchObject({ AuthType: 'AWS_IAM' });
     expect(resources.filter(item => item.Type === 'AWS::Lambda::Permission').map(item => item.Properties))

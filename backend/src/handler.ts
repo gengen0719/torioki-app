@@ -2,12 +2,14 @@ import type { LambdaFunctionURLHandler } from 'aws-lambda';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { SSMClient, GetParameterCommand } from '@aws-sdk/client-ssm';
+import { S3Client } from '@aws-sdk/client-s3';
 import { createApi } from './api.js';
 import { createLineVerifier, createSessionService } from './auth.js';
 import { createDynamoStore } from './store.js';
+import { createImageStore } from './images.js';
 
 async function loadApi() {
-  const { TABLE_NAME, SESSION_KEY_PARAMETER, LINE_CHANNEL_ID, SHARE_ORIGIN } = process.env;
+  const { TABLE_NAME, SESSION_KEY_PARAMETER, LINE_CHANNEL_ID, SHARE_ORIGIN, IMAGE_BUCKET, IMAGE_PREFIX } = process.env;
   if (!TABLE_NAME || !SESSION_KEY_PARAMETER || !LINE_CHANNEL_ID) throw new Error('Missing runtime configuration');
   const parameter = await new SSMClient({}).send(
     new GetParameterCommand({ Name: SESSION_KEY_PARAMETER, WithDecryption: true }),
@@ -15,6 +17,7 @@ async function loadApi() {
   if (!parameter.Parameter?.Value) throw new Error('Missing session key');
   return createApi({
     store: createDynamoStore(DynamoDBDocumentClient.from(new DynamoDBClient({ maxAttempts: 1 })), TABLE_NAME),
+    imageStore: IMAGE_BUCKET && IMAGE_PREFIX ? createImageStore(new S3Client({}), IMAGE_BUCKET, IMAGE_PREFIX) : undefined,
     sessions: createSessionService(parameter.Parameter.Value),
     verifyLine: createLineVerifier(LINE_CHANNEL_ID),
     now: Date.now,

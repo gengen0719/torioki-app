@@ -64,6 +64,16 @@ describe.skipIf(!process.env.DYNAMODB_LOCAL_ENDPOINT)('DynamoDB reservation tran
     expect(await store.updateEvent(participant(), applyEventPatch(event, { title: 'changed' }))).toBe(false);
     expect(await store.getEvent(event.eventId)).toEqual(event);
   });
+  it('stores an event image and removes the attribute when cleared', async () => {
+    const { owner, event } = await fixture();
+    const imageUrl = '/event-images/' + event.bandId + '/flyer.webp';
+    const withImage = applyEventPatch(event, { imageUrl });
+    expect(await store.updateEvent(owner, withImage)).toBe(true);
+    expect(await store.getEvent(event.eventId)).toMatchObject({ imageUrl });
+    expect(await store.listEvents(event.bandId)).toMatchObject([{ imageUrl }]);
+    expect(await store.updateEvent(owner, applyEventPatch(withImage, { imageUrl: null }))).toBe(true);
+    expect(await store.getEvent(event.eventId)).not.toHaveProperty('imageUrl');
+  });
   it('preserves the invariant when capacity reduction and booking race', async () => {
     const { owner, event, clock } = await fixture(2);
     await Promise.allSettled([
