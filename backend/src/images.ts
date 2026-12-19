@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { ApiError } from './events.js';
 
 const maxBytes = 2 * 1024 * 1024;
@@ -12,6 +12,7 @@ const formats = {
 
 export interface ImageStore {
   put(key: string, body: Buffer, contentType: string): Promise<void>;
+  delete(key: string): Promise<void>;
   prefix: string;
 }
 
@@ -24,7 +25,19 @@ export function createImageStore(client: S3Client, bucket: string, prefix: strin
         CacheControl: 'public, max-age=31536000, immutable',
       }));
     },
+    async delete(key) {
+      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    },
   };
+}
+
+export async function deleteEventImage(store: ImageStore, bandId: string, imageUrl: string) {
+  const pathPrefix = '/' + store.prefix + bandId + '/';
+  if (!imageUrl.startsWith(pathPrefix)) return;
+  const filename = imageUrl.slice(pathPrefix.length);
+  const match = /^[\w-]+\.(?:jpe?g|png|webp)$/.exec(filename);
+  if (match?.[0] !== filename) return;
+  await store.delete(imageUrl.slice(1));
 }
 
 export async function uploadEventImage(store: ImageStore, bandId: string, input: Record<string, unknown>) {

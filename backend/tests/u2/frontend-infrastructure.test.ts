@@ -25,6 +25,11 @@ describe('ステージングのLIFF配信', () => {
       Effect: 'Allow',
       Resource: { 'Fn::Join': ['', [{ 'Fn::GetAtt': [bucket, 'Arn'] }, '/event-images/*']] },
     }]);
+    expect(statements.filter(item => item.Action.includes('s3:DeleteObject'))).toEqual([{
+      Action: 's3:DeleteObject',
+      Effect: 'Allow',
+      Resource: { 'Fn::Join': ['', [{ 'Fn::GetAtt': [bucket, 'Arn'] }, '/event-images/*']] },
+    }]);
   });
   it('CloudFrontからだけIAM認証付きの関数URLへアクセスさせる', () => {
     expect(resource('AWS::Lambda::Url')).toMatchObject({ AuthType: 'AWS_IAM' });
