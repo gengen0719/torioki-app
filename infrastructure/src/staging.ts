@@ -110,7 +110,7 @@ export function createStagingStack(app: App, props: StageProps) {
     code: FunctionCode.fromInline(String.raw`
 function handler(event) {
   var request = event.request;
-  if (/^\/(events|invitations)(\/|$)/.test(request.uri)) request.uri = '/index.html';
+  if (/^\/(events|invitations|admin|attendee)(\/|$)/.test(request.uri)) request.uri = '/index.html';
   return request;
 }
 `),
