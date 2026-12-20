@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { launchTarget, reservationEntryUrl, venueEntryUrl } from '../../src/navigation';
+import { launchTarget, reservationEntryUrl, resolveInitialMode, venueEntryUrl } from '../../src/navigation';
 
 describe('予約アプリの共有リンク', () => {
   it('メニューを開く', () => expect(launchTarget(new URL('https://app.test/'))).toEqual({ kind: 'home' }));
@@ -16,6 +16,35 @@ describe('予約アプリの共有リンク', () => {
   it('招待リンクをLINEで開けるURLにする', () => {
     expect(reservationEntryUrl('https://app.test/invitations/i#token=s', '123-abc'))
       .toBe('https://liff.line.me/123-abc/invitations/i#token=s');
+  });
+});
+
+describe('参加者・管理者の入口', () => {
+  it.each(['attendee', 'admin'])('/%s を直接 URL や LIFF の状態から開く', kind => {
+    const direct = new URL('/' + kind, 'https://app.test');
+    const redirect = new URL('https://app.test/');
+    redirect.searchParams.set('liff.state', direct.pathname);
+    expect(launchTarget(direct)).toEqual({ kind });
+    expect(launchTarget(redirect)).toEqual({ kind });
+  });
+
+  it.each([
+    ['/', 'attendee', 'select'],
+    ['/attendee', 'attendee', 'attendee'],
+    ['/admin', 'admin', 'admin'],
+    ['/events/e', 'attendee', 'attendee'],
+    ['/events/e/manage/b', 'admin', 'admin'],
+    ['/invitations/i#token=t', null, null],
+    ['/events/e/reception/b', null, null],
+    ['/events/e/check-in?key=k', null, null],
+  ] as const)('%s の初期画面は管理できるバンドの有無に応じて決まる', (path, withoutBands, withBands) => {
+    const target = launchTarget(new URL(path, 'https://app.test'));
+    expect(resolveInitialMode(target, false)).toBe(withoutBands);
+    expect(resolveInitialMode(target, true)).toBe(withBands);
+  });
+
+  it.each(['/admin-tools', '/attendee/extra'])('%s は専用の入口として扱わない', path => {
+    expect(launchTarget(new URL(path, 'https://app.test'))).toEqual({ kind: 'home' });
   });
 });
 

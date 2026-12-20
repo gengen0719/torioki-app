@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode, TouchEvent } from 'react';
 import liff from '@line/liff';
-import { launchTarget, reservationEntryUrl } from './navigation';
+import { launchTarget, reservationEntryUrl, resolveInitialMode } from './navigation';
+import type { Mode } from './navigation';
 import { errors, reservationApi } from './reservation-api';
 import type { Band, LiveEvent, Reservation } from './reservation-api';
 import { scopedResult } from './scoped-results';
@@ -17,7 +18,7 @@ const api = reservationApi(origin || window.location.origin);
 let startup: Promise<void> | undefined;
 type Invitation = { invitationId: string; expiresAt: number };
 type ListPosition = { triggerId: string; scrollY: number };
-const menuOrder = ['events', 'mine', 'manage'] as const;
+const menuOrder = ['events', 'mine'] as const;
 type Screen = typeof menuOrder[number];
 
 const yen = new Intl.NumberFormat('ja-JP', { style: 'currency', currency: 'JPY' });
@@ -88,6 +89,7 @@ function EventImage({ event }: { event: LiveEvent }) {
 
 function App() {
   const [target, setTarget] = useState(() => launchTarget(new URL(location.href)));
+  const [mode, setMode] = useState<Mode>(null);
   const [bands, setBands] = useState<Band[]>([]);
   const [follows, setFollows] = useState<Band[]>([]);
   const [events, setEvents] = useState<LiveEvent[]>([]);
@@ -125,6 +127,11 @@ function App() {
     setEvents(previous => cursor ? [...previous, ...result.data] : result.data);
     setNext(result.next);
     hasEventList.current = true;
+  }
+
+  async function loadFollows() {
+    const { data } = await api.request<Band[]>('/me/follows');
+    setFollows(data);
   }
 
   useLayoutEffect(() => {
@@ -179,21 +186,24 @@ function App() {
         setReady(true);
         return;
       }
-      const [bandResult, followResult] = await Promise.all([api.request<Band[]>('/bands'), api.request<Band[]>('/me/follows')]);
+      const { data: managedBands } = await api.request<Band[]>('/bands');
       if (cancelled) return;
-      setBands(bandResult.data);
-      setFollows(followResult.data);
+      setBands(managedBands);
+      const initialMode = resolveInitialMode(entry, managedBands.length > 0);
+      setMode(initialMode);
       if (entry.kind === 'manage') {
-        setScreen('manage');
         setManagedBand(entry.bandId);
         await loadManagedBand(entry.bandId, entry.id);
+      } else if (initialMode === 'admin' && managedBands.length === 1) {
+        const id = managedBands[0].bandId;
+        setManagedBand(id);
+        await loadManagedBand(id);
       }
-      if (entry.kind === 'event') {
-        const { data } = await api.request<LiveEvent>('/events/' + entry.id);
-        if (cancelled) return;
-        setEvent(data);
+      if (initialMode === 'attendee') {
+        await Promise.all([loadFollows(), entry.kind === 'event'
+          ? api.request<LiveEvent>('/events/' + entry.id).then(({ data }) => { if (!cancelled) setEvent(data); })
+          : loadEvents()]);
       }
-      if (entry.kind === 'home') await loadEvents();
       if (!cancelled) setReady(true);
     }).catch((error: unknown) => {
       if (!cancelled) setStatus(error instanceof Error ? error.message : '接続できませんでした。');
@@ -203,29 +213,52 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startupAttempt]);
 
-  function selectBand(id: string) {
+  function resetManagedBand(id: string) {
     setManagedBand(id);
     setManagedEvent(undefined);
     setInvite(undefined);
     setManagedEvents(undefined);
+  }
+
+  function selectBand(id: string) {
+    resetManagedBand(id);
     if (id) run(() => loadManagedBand(id));
   }
 
+  async function openMode(nextMode: 'attendee' | 'admin', availableBands = bands) {
+    history.replaceState(null, '', '/' + nextMode);
+    pendingFocus.current = 'heading';
+    returnToEvent.current = null;
+    swipeStart.current = null;
+    setEvent(undefined);
+    setManagedEvent(undefined);
+    setTarget({ kind: nextMode });
+    setMode(nextMode);
+    setScreen('events');
+    if (nextMode === 'attendee') {
+      await Promise.all([loadFollows(), hasEventList.current ? undefined : loadEvents()]);
+    } else {
+      const id = availableBands.length === 1 ? availableBands[0].bandId : managedBand;
+      if (id) {
+        if (id !== managedBand) resetManagedBand(id);
+        await loadManagedBand(id);
+      }
+    }
+  }
+
   function selectScreen(nextScreen: Screen) {
-    if (nextScreen === screen && !event && !managedEvent && target.kind === 'home') {
+    if (nextScreen === screen && !event && (nextScreen !== 'events' || hasEventList.current)) {
       window.scrollTo(0, 0);
       return;
     }
     pendingFocus.current = 'heading';
     returnToEvent.current = null;
     setEvent(undefined);
-    setManagedEvent(undefined);
-    setTarget({ kind: 'home' });
+    setTarget({ kind: 'attendee' });
     setScreen(nextScreen);
     setStatus('');
     if (nextScreen === 'events' && !hasEventList.current) run(() => loadEvents());
     if (nextScreen === 'mine') run(() => refreshReservations('/me/reservations'));
-    if (nextScreen === 'manage' && !managedBand && bands.length === 1) selectBand(bands[0].bandId);
   }
 
   function returnToList() {
@@ -233,12 +266,12 @@ function App() {
     returnToEvent.current = null;
     setEvent(undefined);
     setManagedEvent(undefined);
-    setTarget({ kind: 'home' });
+    setTarget({ kind: mode === 'admin' ? 'admin' : 'attendee' });
     setStatus('');
-    if (screen === 'events' && !hasEventList.current) run(() => loadEvents());
+    if (mode === 'attendee' && !hasEventList.current) run(() => loadEvents());
   }
 
-  const canSwipe = target.kind === 'home' && !event && !managedEvent && !busy;
+  const canSwipe = mode === 'attendee' && !event && !busy;
 
   function startSwipe(touchEvent: TouchEvent<HTMLFieldSetElement>) {
     swipeStart.current = null;
@@ -281,7 +314,6 @@ function App() {
     setStatus(imageUrl ? '公演画像を保存しました。' : '公演から画像を外しました。');
   }
 
-  const activeScreen = target.kind === 'invite' ? null : screen;
   const statusMessage = status || (!ready ? 'LINEに接続しています…' : busy ? '処理中…' : '');
 
   function eventButton(item: LiveEvent, operator = false) {
@@ -362,6 +394,12 @@ function App() {
       <div className="app-header-inner">
         <span className="brand-mark" aria-hidden="true">♪</span>
         <h1>とりおき</h1>
+        {ready && mode === 'admin' && <>
+          <span className="role-badge">管理者</span>
+          <button className="role-switch" disabled={busy} onClick={() => run(() => openMode('attendee'))}>参加者画面へ</button>
+        </>}
+        {ready && mode === 'attendee' && bands.length > 0 &&
+          <button className="role-switch" disabled={busy} onClick={() => run(() => openMode('admin'))}>管理者画面へ</button>}
       </div>
     </header>
     <div className="app-content">
@@ -376,31 +414,35 @@ function App() {
       {ready && <fieldset
         disabled={busy}
         className={canSwipe ? 'swipe-menu' : undefined}
-        onTouchStart={startSwipe}
-        onTouchEnd={finishSwipe}
-        onTouchCancel={() => { swipeStart.current = null; }}
+        onTouchStart={canSwipe ? startSwipe : undefined}
+        onTouchEnd={canSwipe ? finishSwipe : undefined}
+        onTouchCancel={canSwipe ? () => { swipeStart.current = null; } : undefined}
       >
-        <div className="app-toolbar">
-          <nav className="app-nav" aria-label="メニュー">
-            <button aria-current={activeScreen === 'events' ? 'page' : undefined} onClick={() => selectScreen('events')}>公演を探す</button>
-            <button aria-current={activeScreen === 'mine' ? 'page' : undefined} onClick={() => selectScreen('mine')}>取り置き</button>
-            <button aria-current={activeScreen === 'manage' ? 'page' : undefined} onClick={() => selectScreen('manage')}>{bands.length ? '公演を管理' : 'バンドを登録'}</button>
-          </nav>
+        <div className={mode === 'attendee' ? 'app-toolbar' : undefined}>
+          {mode === 'attendee' && <nav className="app-nav" aria-label="参加者メニュー">
+            <button aria-current={screen === 'events' ? 'page' : undefined} onClick={() => selectScreen('events')}>公演を探す</button>
+            <button aria-current={screen === 'mine' ? 'page' : undefined} onClick={() => selectScreen('mine')}>取り置き</button>
+          </nav>}
           <p className="app-status" role="status">{statusMessage}</p>
         </div>
+        {mode === 'select' && <section>
+          <h2>どちらの画面を開きますか？</h2>
+          <div className="role-choices">
+            <button onClick={() => run(() => openMode('attendee'))}>参加者として開く</button>
+            <button className="button-secondary" onClick={() => run(() => openMode('admin'))}>管理者として開く</button>
+          </div>
+        </section>}
         {target.kind === 'invite' && <section>
           <h2>バンド運営への招待</h2>
           <button onClick={() => run(async () => {
             await api.request('/invitations/' + target.id + '/accept', 'POST', { token: target.token });
-            history.replaceState(null, '', '/');
-            pendingFocus.current = 'heading';
-            setTarget({ kind: 'home' });
-            setBands((await api.request<Band[]>('/bands')).data);
-            await loadEvents();
+            const { data: managedBands } = await api.request<Band[]>('/bands');
+            setBands(managedBands);
+            await openMode('admin', managedBands);
             setStatus('運営メンバーに加わりました。');
           })}>招待を承諾する</button>
         </section>}
-        {target.kind !== 'invite' && screen === 'events' && (event ? <section>
+        {mode === 'attendee' && screen === 'events' && (event ? <section>
           <button className="button-secondary back-button" onClick={returnToList}>‹ 公演一覧へ</button>
           <h2 ref={heading} tabIndex={-1}>{event.title}</h2>
           <p className="event-meta">{event.venue} · <time dateTime={event.eventAt}>{reservationDateTime.format(new Date(event.eventAt))}</time></p>
@@ -411,7 +453,7 @@ function App() {
             const following = follows.some(band => band.bandId === event.bandId);
             await api.request('/me/follows/' + event.bandId, following ? 'DELETE' : 'PUT');
             hasEventList.current = false;
-            setFollows((await api.request<Band[]>('/me/follows')).data);
+            await loadFollows();
           })}>{follows.some(band => band.bandId === event.bandId) ? 'フォローを解除' : 'バンドをフォロー'}</button>
           {event.canReserve && <form onSubmit={submit(async data => {
             const quantity = Number(data.get('quantity'));
@@ -438,14 +480,17 @@ function App() {
             </div>}
           {next && <button onClick={() => run(() => loadEvents(next))}>さらに表示</button>}
         </section>)}
-        {screen === 'mine' && <section>
+        {mode === 'attendee' && screen === 'mine' && <section>
           <div className="section-heading">
             <h2 ref={heading} tabIndex={-1}>取り置き</h2>
             <button className="button-secondary" aria-label="一覧を更新" onClick={() => run(() => refreshReservations('/me/reservations'))}>更新</button>
           </div>
           {reservationList()}
         </section>}
-        {screen === 'manage' && (managedEvent ? <section>
+        {mode === 'attendee' && bands.length === 0 && <footer className="attendee-footer">
+          <button className="button-secondary" onClick={() => run(() => openMode('admin'))}>バンド運営を始める（バンドを登録）</button>
+        </footer>}
+        {mode === 'admin' && (managedEvent ? <section>
           <button className="button-secondary back-button" onClick={returnToList}>‹ 登録済みの公演へ</button>
           <h2 ref={heading} tabIndex={-1}>{managedEvent.title}</h2>
           <p className="event-meta">{managedEvent.publicationState === 'published' ? '公開済み' : '下書き'}</p>
