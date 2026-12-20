@@ -240,7 +240,7 @@ function App() {
     } else {
       const id = availableBands.length === 1 ? availableBands[0].bandId : managedBand;
       if (id) {
-        resetManagedBand(id);
+        if (id !== managedBand) resetManagedBand(id);
         await loadManagedBand(id);
       }
     }
