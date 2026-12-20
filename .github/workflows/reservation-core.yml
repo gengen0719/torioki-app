@@ -1,0 +1,175 @@
+name: Reservation core
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['backend/**', 'front/**', 'infrastructure/**', '.github/workflows/reservation-core.yml']
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:3.0.0
+        ports:
+          - 8000:8000
+    env:
+      DYNAMODB_LOCAL_ENDPOINT: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - run: npm ci --prefix backend
+      - run: npm ci --prefix infrastructure
+      - run: npm ci --prefix front
+      - run: npm --prefix front exec -- vitest run --root front tests/u2
+      - run: npm run build --prefix front
+      - run: npm run lint --prefix front
+      - run: npm run typecheck --prefix backend
+      - run: npm run bundle --prefix backend
+      - run: npm run typecheck --prefix infrastructure
+      - run: npm run coverage --prefix backend
+      - run: npm run synth --prefix infrastructure -- -c "stagingDevinOrgId=${DEVIN_ORG_ID}"
+        env:
+          DEVIN_ORG_ID: ${{ vars.STAGING_DEVIN_ORG_ID }}
+
+  deploy-staging:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: torioki-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ap-northeast-1
+      TORIOKI_AWS_ACCOUNT: ${{ vars.TORIOKI_AWS_ACCOUNT }}
+      TORIOKI_LINE_CHANNEL_ID: ${{ vars.TORIOKI_LINE_CHANNEL_ID }}
+      VITE_TORIOKI_LIFF_ID: ${{ vars.TORIOKI_LIFF_ID }}
+      TORIOKI_SHARE_ORIGIN: ${{ vars.TORIOKI_SHARE_ORIGIN }}
+      TORIOKI_ARTIFACT_BUCKET: ${{ vars.TORIOKI_ARTIFACT_BUCKET }}
+      TORIOKI_EXECUTION_ROLE: ${{ vars.TORIOKI_EXECUTION_ROLE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - id: check-main
+        name: Skip superseded commits
+        shell: bash
+        run: |
+          current=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [[ "$current" == "$GITHUB_SHA" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check-main.outputs.current == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - if: steps.check-main.outputs.current == 'true'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ vars.TORIOKI_DEPLOY_ROLE }}
+      - if: steps.check-main.outputs.current == 'true'
+        name: Deploy and smoke-test staging
+        shell: bash
+        run: |
+          : "${TORIOKI_AWS_ACCOUNT:?}" "${TORIOKI_LINE_CHANNEL_ID:?}" "${TORIOKI_ARTIFACT_BUCKET:?}" "${TORIOKI_EXECUTION_ROLE:?}"
+          : "${VITE_TORIOKI_LIFF_ID:?}"
+          actual_account=$(aws sts get-caller-identity --query Account --output text)
+          if [[ "$actual_account" != "$TORIOKI_AWS_ACCOUNT" ]]; then
+            echo "::error::AWS credentials are for account $actual_account, expected $TORIOKI_AWS_ACCOUNT."
+            exit 1
+          fi
+          npm ci --prefix backend
+          npm ci --prefix infrastructure
+          npm ci --prefix front
+          npm run bundle --prefix backend
+          npm run synth --prefix infrastructure -- ToriokiStaging
+          object_key="torioki/staging/$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
+          zip -j backend/dist/api.zip backend/dist/handler.cjs
+          if ! upload_output=$(aws s3 cp backend/dist/api.zip "s3://$TORIOKI_ARTIFACT_BUCKET/$object_key" 2>&1); then
+            printf '%s\n' "$upload_output" >&2
+            if [[ "$upload_output" == *NoSuchBucket* ]]; then
+              echo '::error::The staging artifact bucket is missing. Check TORIOKI_ARTIFACT_BUCKET against the ToriokiStagingFoundation output and follow the artifact bucket recovery steps in README.md.'
+            fi
+            exit 1
+          fi
+          printf '%s\n' "$upload_output"
+          stack_tags=$(jq -er '.artifacts.ToriokiStaging.properties.tags | to_entries[] | "\(.key)=\(.value)"' infrastructure/cdk.out/manifest.json)
+          mapfile -t deploy_tags <<< "$stack_tags"
+          if ! aws cloudformation deploy --stack-name ToriokiStaging \
+            --template-file infrastructure/cdk.out/ToriokiStaging.template.json \
+            --tags "${deploy_tags[@]}" \
+            --capabilities CAPABILITY_NAMED_IAM --role-arn "$TORIOKI_EXECUTION_ROLE" \
+            --parameter-overrides "ArtifactBucket=$TORIOKI_ARTIFACT_BUCKET" "ArtifactKey=$object_key" \
+            --no-fail-on-empty-changeset; then
+            aws cloudformation describe-events --stack-name ToriokiStaging \
+              --filters FailedEvents=true \
+              --query "OperationEvents[:15].[Timestamp,LogicalResourceId,EventType,ValidationStatusReason,ResourceStatusReason]" \
+              --output table || echo "::warning::Could not retrieve CloudFormation operation events."
+            aws cloudformation describe-stack-events --stack-name ToriokiStaging \
+              --query "StackEvents[?ends_with(ResourceStatus, '_FAILED')].[Timestamp,LogicalResourceId,ResourceStatusReason] | [:15]" \
+              --output table || true
+            exit 1
+          fi
+          output() {
+            aws cloudformation describe-stacks --stack-name ToriokiStaging \
+              --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue | [0]" --output text
+          }
+          frontend_origin=$(output FrontendOrigin)
+          if [[ "$frontend_origin" != https://* ]]; then
+            echo '::error::CloudFormation did not return a valid FrontendOrigin URL.'
+            exit 1
+          fi
+          check_api() {
+            local expected=$1 method=$2 path=$3 result status
+            shift 3
+            if ! result=$(curl --silent --show-error --max-time 30 --output /dev/null \
+              --write-out '%{http_code} %{header_json}' --request "$method" "$@" "$frontend_origin$path"); then
+              echo "::error::$method $path could not be reached at $frontend_origin."
+              return 1
+            fi
+            status=${result%% *}
+            if [[ "$status" != "$expected" ]]; then
+              echo "::error::$method $path returned HTTP $status, expected $expected ($frontend_origin)."
+              printf '%s\n' "${result#* }" | jq -c 'with_entries(select(.key | IN("x-cache", "x-amz-cf-id", "x-amzn-requestid", "x-amzn-errortype", "content-type")))'
+              return 1
+            fi
+            echo "$method $path returned HTTP $status."
+          }
+          check_api 401 GET /api/v1/bands
+          payload='{}'
+          payload_hash=$(printf '%s' "$payload" | sha256sum | cut -d' ' -f1)
+          check_api 400 POST /api/v1/session \
+            --header 'content-type: application/json' --header "x-amz-content-sha256: $payload_hash" \
+            --data-binary "$payload"
+          frontend_bucket=$(output FrontendBucket)
+          distribution=$(output FrontendDistributionId)
+          npm run build --prefix front
+          aws s3 sync front/dist/assets "s3://$frontend_bucket/assets" --cache-control 'public,max-age=31536000,immutable'
+          aws s3 sync front/dist "s3://$frontend_bucket" --exclude 'assets/*' --exclude 'index.html' --cache-control 'no-cache'
+          aws s3 cp front/dist/index.html "s3://$frontend_bucket/index.html" --cache-control 'no-cache'
+          invalidation=$(aws cloudfront create-invalidation --distribution-id "$distribution" \
+            --paths '/' '/index.html' '/events/*' '/invitations/*' --query Invalidation.Id --output text)
+          aws cloudfront wait invalidation-completed --distribution-id "$distribution" --id "$invalidation"
+          curl --fail --silent --show-error "$frontend_origin/" --output /dev/null
+          curl --fail --silent --show-error "$frontend_origin/events/smoke-test" --output /dev/null
+      - if: steps.check-main.outputs.current == 'true'
+        name: Deploy staging read-only OIDC trust
+        env:
+          DEVIN_ORG_ID: ${{ vars.STAGING_DEVIN_ORG_ID }}
+        run: bash infrastructure/scripts/update-staging-access.sh
+      - if: steps.check-main.outputs.current == 'true'
+        name: Deploy staging alarms (first run needs AWS approval)
+        env:
+          TORIOKI_DEPLOY_ROLE: ${{ vars.TORIOKI_DEPLOY_ROLE }}
+        run: bash infrastructure/scripts/deploy-monitoring.sh

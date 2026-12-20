@@ -1,0 +1,73 @@
+{
+  "stage": "code-generation",
+  "unit": "u2-reservation-extensions",
+  "version": 1,
+  "writes": [
+    {
+      "path": "front/src/scoped-results.ts"
+    },
+    {
+      "path": "front/tests/u2/scoped-results.test.ts"
+    },
+    {
+      "path": "backend/src/extensions.ts"
+    },
+    {
+      "path": "backend/src/reservation-changes.ts"
+    },
+    {
+      "path": "backend/tests/u2/extensions.test.ts"
+    },
+    {
+      "path": "backend/tests/u2/frontend-infrastructure.test.ts"
+    },
+    {
+      "path": "backend/tests/u2/transactions.integration.test.ts"
+    },
+    {
+      "path": "front/src/navigation.ts"
+    },
+    {
+      "path": "front/src/reservation-api.ts"
+    },
+    {
+      "path": "front/tests/u2/navigation.test.ts"
+    },
+    {
+      "path": "front/tests/u2/reservation-api.test.ts"
+    },
+    {
+      "path": ".github/workflows/reservation-core.yml"
+    },
+    {
+      "path": "backend/src/api.ts"
+    },
+    {
+      "path": "backend/src/handler.ts"
+    },
+    {
+      "path": "backend/src/reservations.ts"
+    },
+    {
+      "path": "backend/src/store.ts"
+    },
+    {
+      "path": "front/index.html"
+    },
+    {
+      "path": "front/package-lock.json"
+    },
+    {
+      "path": "front/package.json"
+    },
+    {
+      "path": "front/src/App.css"
+    },
+    {
+      "path": "front/src/App.tsx"
+    },
+    {
+      "path": "infrastructure/src/staging.ts"
+    }
+  ]
+}

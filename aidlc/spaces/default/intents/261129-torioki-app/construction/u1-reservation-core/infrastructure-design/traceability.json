@@ -1,0 +1,26 @@
+{
+  "stage": "infrastructure-design",
+  "unit": "u1-reservation-core",
+  "upstream_ids": [
+    "NFR4.1",
+    "NFR1.1",
+    "NFR3.1"
+  ],
+  "coverage": [
+    {
+      "id": "NFR4.1",
+      "status": "OK",
+      "target": "monitoring-design.md の応答時間計測"
+    },
+    {
+      "id": "NFR1.1",
+      "status": "OK",
+      "target": "infrastructure-specification.md の専用 Lambda と実行ロール"
+    },
+    {
+      "id": "NFR3.1",
+      "status": "OK",
+      "target": "infrastructure-specification.md の専用 DynamoDB と保存時暗号化"
+    }
+  ]
+}

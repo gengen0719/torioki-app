@@ -1,0 +1,188 @@
+{
+  "stage": "code-generation",
+  "unit": "u1-reservation-core",
+  "upstream_ids": [
+    "AC1.1.1",
+    "AC1.1.2",
+    "AC1.3.1",
+    "AC1.3.2",
+    "AC1.3.3",
+    "AC1.3.4",
+    "AC1.4.1",
+    "AC1.4.2",
+    "AC2.1.1",
+    "AC2.1.2",
+    "AC2.3.1",
+    "AC2.3.2",
+    "AC2.4.1",
+    "AC2.4.2",
+    "NFR4.1",
+    "NFR1.1",
+    "NFR3.1",
+    "NFR2.1",
+    "NFR3.2",
+    "NFR2.2",
+    "NFR5.1",
+    "NFR5.2",
+    "BR1.1",
+    "BR1.2",
+    "BR2.1",
+    "BR2.2",
+    "BR2.3",
+    "BR3.1",
+    "BR3.2",
+    "BR3.3"
+  ],
+  "coverage": [
+    {
+      "id": "AC1.1.1",
+      "status": "Deferred",
+      "target": "フォロー中の公演一覧は U2"
+    },
+    {
+      "id": "AC1.1.2",
+      "status": "OK",
+      "target": "backend/src/api.ts"
+    },
+    {
+      "id": "AC1.3.1",
+      "status": "OK",
+      "target": "backend/src/reservations.ts"
+    },
+    {
+      "id": "AC1.3.2",
+      "status": "OK",
+      "target": "backend/src/events.ts"
+    },
+    {
+      "id": "AC1.3.3",
+      "status": "OK",
+      "target": "backend/src/store.ts"
+    },
+    {
+      "id": "AC1.3.4",
+      "status": "OK",
+      "target": "backend/src/api.ts"
+    },
+    {
+      "id": "AC1.4.1",
+      "status": "OK",
+      "target": "backend/src/api.ts"
+    },
+    {
+      "id": "AC1.4.2",
+      "status": "Deferred",
+      "target": "取消と空き枠の再受付は U2"
+    },
+    {
+      "id": "AC2.1.1",
+      "status": "OK",
+      "target": "backend/src/api.ts"
+    },
+    {
+      "id": "AC2.1.2",
+      "status": "OK",
+      "target": "backend/src/store.ts"
+    },
+    {
+      "id": "AC2.3.1",
+      "status": "OK",
+      "target": "backend/src/api.ts"
+    },
+    {
+      "id": "AC2.3.2",
+      "status": "OK",
+      "target": "backend/src/events.ts"
+    },
+    {
+      "id": "AC2.4.1",
+      "status": "OK",
+      "target": "backend/src/api.ts"
+    },
+    {
+      "id": "AC2.4.2",
+      "status": "Deferred",
+      "target": "運営による修正と取消は U2"
+    },
+    {
+      "id": "NFR4.1",
+      "status": "Deferred",
+      "target": "ステージングでの実機計測はデプロイ後。infrastructure/src/staging.ts に計測用アクセスログ"
+    },
+    {
+      "id": "NFR1.1",
+      "status": "OK",
+      "target": "backend/src/auth.ts"
+    },
+    {
+      "id": "NFR3.1",
+      "status": "OK",
+      "target": "backend/src/auth.ts"
+    },
+    {
+      "id": "NFR2.1",
+      "status": "OK",
+      "target": "backend/src/store.ts"
+    },
+    {
+      "id": "NFR3.2",
+      "status": "Deferred",
+      "target": "ステージング計測値に基づく保存・読み取り量の試算はデプロイ後"
+    },
+    {
+      "id": "NFR2.2",
+      "status": "OK",
+      "target": "backend/src/reservations.ts"
+    },
+    {
+      "id": "NFR5.1",
+      "status": "OK",
+      "target": "backend/src/api.ts"
+    },
+    {
+      "id": "NFR5.2",
+      "status": "OK",
+      "target": "infrastructure/src/staging.ts"
+    },
+    {
+      "id": "BR1.1",
+      "status": "OK",
+      "target": "backend/src/auth.ts"
+    },
+    {
+      "id": "BR1.2",
+      "status": "OK",
+      "target": "backend/src/store.ts"
+    },
+    {
+      "id": "BR2.1",
+      "status": "OK",
+      "target": "backend/src/api.ts"
+    },
+    {
+      "id": "BR2.2",
+      "status": "OK",
+      "target": "backend/src/events.ts"
+    },
+    {
+      "id": "BR2.3",
+      "status": "OK",
+      "target": "backend/src/events.ts"
+    },
+    {
+      "id": "BR3.1",
+      "status": "OK",
+      "target": "backend/src/reservations.ts"
+    },
+    {
+      "id": "BR3.2",
+      "status": "OK",
+      "target": "backend/src/api.ts"
+    },
+    {
+      "id": "BR3.3",
+      "status": "OK",
+      "target": "backend/src/events.ts"
+    }
+  ]
+}
