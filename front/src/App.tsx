@@ -595,7 +595,7 @@ function App() {
             </select>
           </div> : <details className="management-panel" open>
             <summary>バンド情報</summary>
-            <form onSubmit={submit(registerBand)}><label>バンド名 <input name="displayName" required /></label><button>登録</button></form>
+            <form onSubmit={submit(registerBand)}><label>バンド名 <input name="displayName" required /></label><button type="submit">登録</button></form>
           </details>}
           {managedBand && <div className="management-group">
             <details className="management-panel" key={'draft-' + managedBand}>
@@ -674,7 +674,7 @@ function App() {
                 {bandRegistrationError && <p className="app-status" role="alert">{bandRegistrationError}</p>}
                 <div className="band-dialog-actions">
                   <button type="button" className="button-secondary" disabled={registeringBand} onClick={() => bandDialog.current?.close()}>キャンセル</button>
-                  <button disabled={registeringBand}>{registeringBand ? '登録中…' : '登録'}</button>
+                  <button type="submit" disabled={registeringBand}>{registeringBand ? '登録中…' : '登録'}</button>
                 </div>
               </form>
             </div>
