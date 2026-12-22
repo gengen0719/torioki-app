@@ -100,6 +100,7 @@ function App() {
   const [screen, setScreen] = useState<Screen>('events');
   const swipeStart = useRef<{ x: number; y: number; screen: Screen } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const bandDialog = useRef<HTMLDialogElement>(null);
   const returnToEvent = useRef<ListPosition | null>(null);
   const pendingFocus = useRef<'heading' | ListPosition | null>(null);
   const hasEventList = useRef(false);
@@ -112,6 +113,8 @@ function App() {
   const [status, setStatus] = useState('');
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [registeringBand, setRegisteringBand] = useState(false);
+  const [bandRegistrationError, setBandRegistrationError] = useState('');
   const [startupAttempt, setStartupAttempt] = useState(0);
 
   function run(operation: () => Promise<void>) {
@@ -303,6 +306,35 @@ function App() {
       const data = new FormData(form);
       run(() => handler(data, form));
     };
+  }
+
+  async function registerBand(data: FormData, form: HTMLFormElement, onRegistered?: () => void) {
+    const { data: band } = await api.request<Band>('/bands', 'POST', { displayName: data.get('displayName') });
+    form.reset();
+    const { data: registeredBands } = await api.request<Band[]>('/bands');
+    setBands(registeredBands);
+    resetManagedBand(band.bandId);
+    try {
+      await loadManagedBand(band.bandId);
+      setStatus('バンドを登録しました。');
+    } finally {
+      onRegistered?.();
+    }
+  }
+
+  function submitBandDialog(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (registeringBand) return;
+    const form = event.currentTarget;
+    const dialog = bandDialog.current;
+    setStatus('');
+    setBandRegistrationError('');
+    setRegisteringBand(true);
+    void registerBand(new FormData(form), form, () => dialog?.close()).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : '操作できませんでした。';
+      if (dialog?.open) setBandRegistrationError(message);
+      else setStatus(message);
+    }).finally(() => setRegisteringBand(false));
   }
 
   async function saveManagedImage(eventId: string, imageUrl: string | null) {
@@ -549,25 +581,22 @@ function App() {
           </div>
         </section> : <section>
           <h2 ref={heading} tabIndex={-1}>{bands.length ? '公演管理' : 'バンドを登録'}</h2>
-          <div className="management-group">
-            {bands.length > 0 && <label className="band-picker">管理するバンド <select value={managedBand} onChange={change => selectBand(change.target.value)}>
+          {bands.length ? <div className="band-picker">
+            <div className="band-picker-header">
+              <label htmlFor="managed-band">管理するバンド</label>
+              <button type="button" className="button-secondary" aria-haspopup="dialog" onClick={() => {
+                bandDialog.current?.querySelector('form')?.reset();
+                setBandRegistrationError('');
+                bandDialog.current?.showModal();
+              }}>バンドを追加</button>
+            </div>
+            <select id="managed-band" value={managedBand} onChange={change => selectBand(change.target.value)}>
               <option value="">選択してください</option>{bands.map(band => <option value={band.bandId} key={band.bandId}>{band.displayName}</option>)}
-            </select></label>}
-            <details className="management-panel" open={!bands.length || undefined}>
-              <summary>{bands.length ? 'バンドを追加' : 'バンド情報'}</summary>
-              <form onSubmit={submit(async (data, form) => {
-                const { data: band } = await api.request<Band>('/bands', 'POST', { displayName: data.get('displayName') });
-                form.reset();
-                const { data: registeredBands } = await api.request<Band[]>('/bands');
-                setBands(registeredBands);
-                setManagedBand(band.bandId);
-                setInvite(undefined);
-                setManagedEvents(undefined);
-                await loadManagedBand(band.bandId);
-                setStatus('バンドを登録しました。');
-              })}><label>バンド名 <input name="displayName" required /></label><button>登録</button></form>
-            </details>
-          </div>
+            </select>
+          </div> : <details className="management-panel" open>
+            <summary>バンド情報</summary>
+            <form onSubmit={submit(registerBand)}><label>バンド名 <input name="displayName" required /></label><button>登録</button></form>
+          </details>}
           {managedBand && <div className="management-group">
             <details className="management-panel" key={'draft-' + managedBand}>
               <summary>公演の下書きを作成</summary>
@@ -632,6 +661,24 @@ function App() {
             {managedEvents?.length === 0 && <p>登録済みの公演はありません。</p>}
             <ul className="event-list">{managedEvents?.map(item => eventButton(item, true))}</ul>
           </div>}
+          {bands.length > 0 && <dialog ref={bandDialog} className="band-dialog" aria-labelledby="add-band-title"
+            onCancel={event => { if (registeringBand) event.preventDefault(); }}
+            onClick={event => {
+              if (event.target === event.currentTarget && !registeringBand) event.currentTarget.close();
+            }}
+          >
+            <div className="band-dialog-content">
+              <h3 id="add-band-title">バンドを追加</h3>
+              <form onSubmit={submitBandDialog}>
+                <label>バンド名 <input name="displayName" required readOnly={registeringBand} /></label>
+                {bandRegistrationError && <p className="app-status" role="alert">{bandRegistrationError}</p>}
+                <div className="band-dialog-actions">
+                  <button type="button" className="button-secondary" disabled={registeringBand} onClick={() => bandDialog.current?.close()}>キャンセル</button>
+                  <button disabled={registeringBand}>{registeringBand ? '登録中…' : '登録'}</button>
+                </div>
+              </form>
+            </div>
+          </dialog>}
         </section>)}
       </fieldset>}
     </div>
