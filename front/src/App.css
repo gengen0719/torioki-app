@@ -337,8 +337,7 @@
   text-align: start;
 }
 
-.management-group + .management-group,
-.band-picker + .management-group {
+.management-group + .management-group {
   margin-top: 1.5rem;
   padding-top: 1.5rem;
   border-top: 1px solid var(--border);
@@ -346,10 +345,46 @@
 
 .action-row + .management-group { margin-top: 1.25rem; }
 
-.management-panel { margin-top: .85rem; }
+.band-picker-header,
+.band-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
 
-.management-panel + .management-panel,
-.band-picker + .management-panel {
+.band-picker-header {
+  justify-content: space-between;
+  margin-bottom: .35rem;
+}
+
+.band-picker + .management-group { margin-top: .85rem; }
+
+.reservation-app .band-picker-header button {
+  padding-inline: .7rem;
+  font-size: .875rem;
+}
+
+.band-dialog {
+  width: min(26rem, calc(100% - 2rem));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 1.2rem;
+  color: inherit;
+  background: white;
+  box-shadow: 0 8px 24px #211a3626;
+}
+
+.band-dialog::backdrop { background: #211a3673; }
+.band-dialog-content { padding: 1.25rem; }
+.reservation-app .band-dialog form { grid-template-columns: minmax(0, 1fr); }
+.band-dialog .app-status { margin: 0; }
+.band-dialog-actions { justify-content: flex-end; }
+
+.management-panel { margin-top: .85rem; }
+.management-group > .management-panel:first-child { margin-top: 0; }
+
+.management-panel + .management-panel {
   margin-top: .5rem;
   padding-top: 0;
   border-top: 0;
