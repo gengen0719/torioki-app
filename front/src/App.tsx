@@ -549,11 +549,27 @@ function App() {
           </div>
         </section> : <section>
           <h2 ref={heading} tabIndex={-1}>{bands.length ? '公演管理' : 'バンドを登録'}</h2>
-          {bands.length > 0 && <label className="band-picker">管理するバンド <select value={managedBand} onChange={change => selectBand(change.target.value)}>
-            <option value="">選択してください</option>{bands.map(band => <option value={band.bandId} key={band.bandId}>{band.displayName}</option>)}
-          </select></label>}
-          {managedBand && <>
-            <details className="management-group management-panel" key={'draft-' + managedBand}>
+          <div className="management-group">
+            {bands.length > 0 && <label className="band-picker">管理するバンド <select value={managedBand} onChange={change => selectBand(change.target.value)}>
+              <option value="">選択してください</option>{bands.map(band => <option value={band.bandId} key={band.bandId}>{band.displayName}</option>)}
+            </select></label>}
+            <details className="management-panel" open={!bands.length || undefined}>
+              <summary>{bands.length ? 'バンドを追加' : 'バンド情報'}</summary>
+              <form onSubmit={submit(async (data, form) => {
+                const { data: band } = await api.request<Band>('/bands', 'POST', { displayName: data.get('displayName') });
+                form.reset();
+                const { data: registeredBands } = await api.request<Band[]>('/bands');
+                setBands(registeredBands);
+                setManagedBand(band.bandId);
+                setInvite(undefined);
+                setManagedEvents(undefined);
+                await loadManagedBand(band.bandId);
+                setStatus('バンドを登録しました。');
+              })}><label>バンド名 <input name="displayName" required /></label><button>登録</button></form>
+            </details>
+          </div>
+          {managedBand && <div className="management-group">
+            <details className="management-panel" key={'draft-' + managedBand}>
               <summary>公演の下書きを作成</summary>
               <form onSubmit={submit(async (data, form) => {
                 const date = String(data.get('eventAt'));
@@ -581,7 +597,7 @@ function App() {
                 <button>下書きを作成</button>
               </form>
             </details>
-            <details className="management-group management-panel" key={'invite-' + managedBand}>
+            <details className="management-panel" key={'invite-' + managedBand}>
               <summary>運営メンバーを招待</summary>
               <div className="panel-body">
                 <button onClick={() => run(async () => {
@@ -607,21 +623,7 @@ function App() {
                 </li>)}</ul>}
               </div>
             </details>
-          </>}
-          <details className="management-group management-panel" open={!bands.length || undefined}>
-            <summary>{bands.length ? 'バンドを追加' : 'バンド情報'}</summary>
-            <form onSubmit={submit(async (data, form) => {
-              const { data: band } = await api.request<Band>('/bands', 'POST', { displayName: data.get('displayName') });
-              form.reset();
-              const { data: registeredBands } = await api.request<Band[]>('/bands');
-              setBands(registeredBands);
-              setManagedBand(band.bandId);
-              setInvite(undefined);
-              setManagedEvents(undefined);
-              await loadManagedBand(band.bandId);
-              setStatus('バンドを登録しました。');
-            })}><label>バンド名 <input name="displayName" required /></label><button>登録</button></form>
-          </details>
+          </div>}
           {managedBand && <div className="management-group">
             <div className="section-heading">
               <h3>登録済みの公演</h3>

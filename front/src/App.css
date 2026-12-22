@@ -337,8 +337,7 @@
   text-align: start;
 }
 
-.management-group + .management-group,
-.band-picker + .management-group {
+.management-group + .management-group {
   margin-top: 1.5rem;
   padding-top: 1.5rem;
   border-top: 1px solid var(--border);
@@ -347,6 +346,7 @@
 .action-row + .management-group { margin-top: 1.25rem; }
 
 .management-panel { margin-top: .85rem; }
+.management-group > .management-panel:first-child { margin-top: 0; }
 
 .management-panel + .management-panel,
 .band-picker + .management-panel {
@@ -364,6 +364,11 @@
   color: var(--accent);
   cursor: pointer;
   font-weight: 700;
+}
+
+.band-picker + .management-panel > summary {
+  background: white;
+  font-size: .875rem;
 }
 
 .panel-body,
