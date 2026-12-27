@@ -7,7 +7,11 @@ export const stageRegion = 'ap-northeast-1';
 export const stackName = 'ToriokiStaging';
 export const stagingApiName = 'torioki-staging-api';
 export const stagingDataName = 'torioki-staging-data';
+export const stagingRuntimeRoleName = 'torioki-staging-api-runtime';
+export const stagingRuntimeBoundaryName = 'torioki-staging-api-runtime-boundary';
+export const stagingImagePrefix = 'event-images/';
 export const sessionParameter = '/torioki/staging/session-key';
+export const applicationTag = { key: 'application', value: 'gengen0719:torioki-app' };
 
 interface StageProps {
   account: string;
@@ -61,11 +65,11 @@ export function createStagingStack(app: App, props: StageProps) {
     logGroupName: '/aws/lambda/' + stagingApiName, retention: logs.RetentionDays.ONE_WEEK,
   });
   const apiRole = new iam.Role(stack, 'ApiRuntimeRole', {
-    roleName: 'torioki-staging-api-runtime',
+    roleName: stagingRuntimeRoleName,
     assumedBy: new iam.ServicePrincipal('lambda.amazonaws.com'),
+    permissionsBoundary: iam.ManagedPolicy.fromManagedPolicyName(stack, 'ApiRuntimeBoundary', stagingRuntimeBoundaryName),
   });
   appLog.grantWrite(apiRole);
-  const imagePrefix = 'event-images/';
   const fn = new lambda.Function(stack, 'Api', {
     functionName: stagingApiName,
     handler: 'handler.handler',
@@ -81,17 +85,17 @@ export function createStagingStack(app: App, props: StageProps) {
       SESSION_KEY_PARAMETER: sessionParameter,
       SHARE_ORIGIN: origin?.origin ?? '',
       IMAGE_BUCKET: frontendBucket.bucketName,
-      IMAGE_PREFIX: imagePrefix,
+      IMAGE_PREFIX: stagingImagePrefix,
     },
   });
 
   fn.addToRolePolicy(new iam.PolicyStatement({
     actions: ['s3:PutObject'],
-    resources: [frontendBucket.arnForObjects(imagePrefix + '*')],
+    resources: [frontendBucket.arnForObjects(stagingImagePrefix + '*')],
   }));
   fn.addToRolePolicy(new iam.PolicyStatement({
     actions: ['s3:DeleteObject'],
-    resources: [frontendBucket.arnForObjects(imagePrefix + '*')],
+    resources: [frontendBucket.arnForObjects(stagingImagePrefix + '*')],
   }));
   fn.addToRolePolicy(new iam.PolicyStatement({
     actions: [
