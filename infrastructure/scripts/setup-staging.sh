@@ -31,6 +31,23 @@ if [[ "$actual_account" != "$TORIOKI_AWS_ACCOUNT" ]]; then
   exit 1
 fi
 
+if [[ -z "${TORIOKI_FRONTEND_DISTRIBUTION_ID:-}" ]]; then
+  if distribution_id=$(aws cloudformation describe-stacks --stack-name ToriokiStaging \
+    --query "Stacks[0].Outputs[?OutputKey=='FrontendDistributionId'].OutputValue | [0]" --output text 2>&1); then
+    if [[ -n "$distribution_id" && "$distribution_id" != 'None' ]]; then
+      export TORIOKI_FRONTEND_DISTRIBUTION_ID="$distribution_id"
+    fi
+  elif [[ "$distribution_id" != *'does not exist'* ]]; then
+    echo "$distribution_id" >&2
+    exit 1
+  fi
+fi
+if [[ -n "${TORIOKI_FRONTEND_DISTRIBUTION_ID:-}" ]]; then
+  echo "CloudFront operations are scoped to distribution $TORIOKI_FRONTEND_DISTRIBUTION_ID."
+else
+  echo 'CloudFront distribution is not known yet; initial creation permissions are enabled.'
+fi
+
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 setup_dir=$(mktemp -d)
 trap 'rm -rf -- "$setup_dir"' EXIT

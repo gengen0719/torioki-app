@@ -33,7 +33,7 @@ npm ci --prefix infrastructure
 bash infrastructure/scripts/setup-staging.sh
 ~~~
 
-東京リージョンの `ToriokiStagingFoundation` が、Lambda ZIP 用の非公開 S3 バケット、GitHub Actions 用 IAM ロール、CloudFormation 実行ロールを作成します。GitHub OIDC の信頼条件は指定リポジトリの `staging` 環境に限定されます。セットアップは `/torioki/staging/session-key` が未作成の場合にだけ SSM SecureString として登録し、バケット名とロール ARN を出力します。
+東京リージョンの `ToriokiStagingFoundation` が、Lambda ZIP 用の非公開 S3 バケット、GitHub Actions 用 IAM ロール、CloudFormation 実行ロール、Lambda 実行ロール用の権限境界 `torioki-staging-api-runtime-boundary` を作成します。CloudFormation 実行ロールは、この権限境界を付けた場合に限り Lambda 実行ロールを作成・変更できます。セットアップは `/torioki/staging/session-key` が未作成の場合にだけ SSM SecureString として登録し、バケット名とロール ARN を出力します。また、既存の `ToriokiStaging` から `FrontendDistributionId` を読み取り、CloudFront 操作をそのディストリビューションに制限します。初回セットアップ時は `ToriokiStaging` がまだないため制限なしで Foundation を作成し、最初の staging デプロイ後にセットアップを再実行して制限を適用します。
 
 ### 2. LINE と GitHub の設定を入れる
 
@@ -58,7 +58,7 @@ bash infrastructure/scripts/setup-staging.sh
 
 画面と API は同じ CloudFront URL を使います。CloudFront は画面を非公開 S3 から配信し、`/api/v1/*` を IAM 認証付きの Lambda Function URL に転送します。
 
-旧 API Gateway 構成から切り替える場合や、デプロイロールの権限を更新する場合は、手順 1 と同じ設定で先に Foundation を更新します。
+旧 API Gateway 構成から切り替える場合や、デプロイロールの権限を更新する場合は、手順 1 と同じ設定で先に Foundation を更新します。Lambda 実行ロールに権限を追加するときは `foundation.ts` の権限境界にも追加し、Foundation を先に更新してください。境界にない権限は実行ロールに追加しても許可されません。この変更自体も、マージ後の staging デプロイより先に Foundation を更新する必要があります。
 
 1. PR の `Reservation core` の検証が通ったら `main` にマージします。
 2. GitHub Actions の対象コミットで `deploy-staging` の成功を確認します。このジョブが `ToriokiStaging` を更新し、画面配信用 S3 バケットにフロントエンドを配置します。

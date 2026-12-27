@@ -1,17 +1,24 @@
 import { App, ArnFormat, CfnOutput, RemovalPolicy, Stack, aws_iam as iam, aws_s3 as s3 } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
-import { stageRegion, stackName } from './staging.js';
+import {
+  sessionParameter, stageRegion, stagingApiName, stagingDataName, stagingImagePrefix,
+  stagingRuntimeBoundaryName, stagingRuntimeRoleName, stackName,
+} from './staging.js';
 import { stagingAccessRoleName, stagingAccessStackName } from './codex-staging-access.js';
 
 export const foundationStackName = 'ToriokiStagingFoundation';
 
-interface FoundationProps {
+export interface FoundationProps {
   account: string;
   repository: string;
   existingOidcProvider: boolean;
+  frontendDistributionId?: string;
 }
 
 export function createFoundationStack(app: App, props: FoundationProps) {
+  if (props.frontendDistributionId !== undefined && !/^[A-Z0-9]+$/.test(props.frontendDistributionId)) {
+    throw new Error('TORIOKI_FRONTEND_DISTRIBUTION_ID must be a CloudFront distribution ID');
+  }
   if (!/^[\w.-]+\/[\w.-]+$/.test(props.repository)) {
     throw new Error('Specify TORIOKI_GITHUB_REPOSITORY as owner/repo');
   }
@@ -69,10 +76,47 @@ export function createFoundationStack(app: App, props: FoundationProps) {
   });
   const frontendBucketArn = 'arn:aws:s3:::torioki-staging-web-' + props.account;
   const distributionArn = stack.formatArn({
-    service: 'cloudfront', region: '', resource: 'distribution', resourceName: '*',
+    service: 'cloudfront', region: '', resource: 'distribution', resourceName: props.frontendDistributionId ?? '*',
   });
   const runtimeRoleArn = stack.formatArn({
-    service: 'iam', region: '', resource: 'role', resourceName: 'torioki-staging-api-runtime',
+    service: 'iam', region: '', resource: 'role', resourceName: stagingRuntimeRoleName,
+  });
+  const originAccessControlArn = stack.formatArn({
+    service: 'cloudfront', region: '', resource: 'origin-access-control', resourceName: '*',
+  });
+
+  const boundary = new iam.ManagedPolicy(stack, 'ApiRuntimeBoundary', {
+    managedPolicyName: stagingRuntimeBoundaryName,
+    statements: [
+      new iam.PolicyStatement({
+        actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
+        resources: ['/aws/lambda/' + stagingApiName].flatMap(name =>
+          [name, name + ':*'].map(resourceName => stack.formatArn({
+            service: 'logs', resource: 'log-group', resourceName, arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+          })),
+        ),
+      }),
+      new iam.PolicyStatement({
+        actions: ['s3:PutObject', 's3:DeleteObject'],
+        resources: [frontendBucketArn + '/' + stagingImagePrefix + '*'],
+      }),
+      new iam.PolicyStatement({
+        actions: [
+          'dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:Scan', 'dynamodb:UpdateItem',
+          'dynamodb:PutItem', 'dynamodb:DeleteItem', 'dynamodb:ConditionCheckItem',
+        ],
+        resources: [stack.formatArn({ service: 'dynamodb', resource: 'table', resourceName: stagingDataName })],
+      }),
+      new iam.PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [stack.formatArn({ service: 'ssm', resource: 'parameter', resourceName: sessionParameter.slice(1) })],
+      }),
+      new iam.PolicyStatement({
+        actions: ['kms:Decrypt'],
+        resources: [stack.formatArn({ service: 'kms', region: stageRegion, resource: 'key', resourceName: '*' })],
+        conditions: { StringEquals: { 'kms:ViaService': 'ssm.' + stageRegion + '.amazonaws.com' } },
+      }),
+    ],
   });
 
   new iam.Policy(stack, 'DeployPolicy', {
@@ -134,7 +178,18 @@ export function createFoundationStack(app: App, props: FoundationProps) {
         resources: [stack.formatArn({ service: 'dynamodb', resource: 'table', resourceName: 'torioki-staging-data' })],
       }),
       new iam.PolicyStatement({
-        actions: ['lambda:*'],
+        actions: [
+          'lambda:CreateFunction', 'lambda:DeleteFunction', 'lambda:GetFunction', 'lambda:UpdateFunctionCode',
+          'lambda:UpdateFunctionConfiguration', 'lambda:PublishVersion', 'lambda:PutFunctionConcurrency',
+          'lambda:DeleteFunctionConcurrency', 'lambda:GetFunctionCodeSigningConfig',
+          'lambda:PutFunctionCodeSigningConfig', 'lambda:DeleteFunctionCodeSigningConfig',
+          'lambda:GetFunctionRecursionConfig', 'lambda:PutFunctionRecursionConfig',
+          'lambda:GetRuntimeManagementConfig', 'lambda:PutRuntimeManagementConfig',
+          'lambda:GetFunctionScalingConfig', 'lambda:PutFunctionScalingConfig', 'lambda:TagResource',
+          'lambda:UntagResource', 'lambda:ListTags', 'lambda:AddPermission', 'lambda:RemovePermission',
+          'lambda:GetPolicy', 'lambda:CreateFunctionUrlConfig', 'lambda:GetFunctionUrlConfig',
+          'lambda:UpdateFunctionUrlConfig', 'lambda:DeleteFunctionUrlConfig',
+        ],
         resources: [stack.formatArn({ service: 'lambda', resource: 'function', resourceName: 'torioki-staging-api', arnFormat: ArnFormat.COLON_RESOURCE_NAME })],
       }),
       new iam.PolicyStatement({
@@ -159,10 +214,14 @@ export function createFoundationStack(app: App, props: FoundationProps) {
         resources: ['*'],
       }),
       new iam.PolicyStatement({
-        actions: ['iam:CreateRole', 'iam:GetRole', 'iam:UpdateAssumeRolePolicy', 'iam:DeleteRole',
-          'iam:PutRolePolicy', 'iam:GetRolePolicy', 'iam:DeleteRolePolicy', 'iam:ListRolePolicies',
-          'iam:TagRole', 'iam:UntagRole', 'iam:UpdateRole'],
+        actions: ['iam:GetRole', 'iam:GetRolePolicy', 'iam:ListRolePolicies', 'iam:DeleteRole',
+          'iam:DeleteRolePolicy', 'iam:TagRole', 'iam:UntagRole', 'iam:UpdateRole'],
         resources: [runtimeRoleArn],
+      }),
+      new iam.PolicyStatement({
+        actions: ['iam:CreateRole', 'iam:PutRolePolicy', 'iam:PutRolePermissionsBoundary'],
+        resources: [runtimeRoleArn],
+        conditions: { StringEquals: { 'iam:PermissionsBoundary': boundary.managedPolicyArn } },
       }),
       new iam.PolicyStatement({
         actions: ['iam:PassRole'], resources: [runtimeRoleArn],
@@ -179,13 +238,24 @@ export function createFoundationStack(app: App, props: FoundationProps) {
           'cloudfront:TagResource', 'cloudfront:UntagResource', 'cloudfront:ListTagsForResource'],
         resources: [stack.formatArn({ service: 'cloudfront', region: '', resource: 'function', resourceName: 'ToriokiStaging*' })],
       }),
+      ...(props.frontendDistributionId === undefined ? [new iam.PolicyStatement({
+        actions: ['cloudfront:CreateDistribution', 'cloudfront:CreateDistributionWithTags'],
+        resources: ['*'],
+      })] : []),
       new iam.PolicyStatement({
-        actions: ['cloudfront:CreateDistribution', 'cloudfront:CreateDistributionWithTags',
-          'cloudfront:GetDistribution', 'cloudfront:GetDistributionConfig', 'cloudfront:UpdateDistribution',
+        actions: ['cloudfront:GetDistribution', 'cloudfront:GetDistributionConfig', 'cloudfront:UpdateDistribution',
           'cloudfront:DeleteDistribution', 'cloudfront:ListTagsForResource', 'cloudfront:TagResource',
-          'cloudfront:UntagResource', 'cloudfront:CreateOriginAccessControl', 'cloudfront:GetOriginAccessControl',
+          'cloudfront:UntagResource'],
+        resources: [distributionArn],
+      }),
+      new iam.PolicyStatement({
+        actions: ['cloudfront:GetOriginAccessControl',
           'cloudfront:GetOriginAccessControlConfig', 'cloudfront:UpdateOriginAccessControl',
           'cloudfront:DeleteOriginAccessControl'],
+        resources: [originAccessControlArn],
+      }),
+      new iam.PolicyStatement({
+        actions: ['cloudfront:CreateOriginAccessControl'],
         resources: ['*'],
       }),
     ],
