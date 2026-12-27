@@ -32,13 +32,21 @@ if [[ "$actual_account" != "$TORIOKI_AWS_ACCOUNT" ]]; then
 fi
 
 if [[ -z "${TORIOKI_FRONTEND_DISTRIBUTION_ID:-}" ]]; then
-  if distribution_id=$(aws cloudformation describe-stacks --stack-name ToriokiStaging \
-    --query "Stacks[0].Outputs[?OutputKey=='FrontendDistributionId'].OutputValue | [0]" --output text 2>&1); then
-    if [[ -n "$distribution_id" && "$distribution_id" != 'None' ]]; then
-      export TORIOKI_FRONTEND_DISTRIBUTION_ID="$distribution_id"
+  if distribution_ids_output=$(aws cloudformation describe-stack-resources --stack-name ToriokiStaging \
+    --query "StackResources[?ResourceType=='AWS::CloudFront::Distribution'].PhysicalResourceId" --output text 2>&1); then
+    distribution_ids=()
+    read -r -a distribution_ids <<< "$distribution_ids_output"
+    if (( ${#distribution_ids[@]} == 1 )) && [[ "${distribution_ids[0]}" == 'None' ]]; then
+      distribution_ids=()
     fi
-  elif [[ "$distribution_id" != *'does not exist'* ]]; then
-    echo "$distribution_id" >&2
+    if (( ${#distribution_ids[@]} == 1 )); then
+      export TORIOKI_FRONTEND_DISTRIBUTION_ID="${distribution_ids[0]}"
+    elif (( ${#distribution_ids[@]} > 1 )); then
+      echo 'ToriokiStaging has multiple CloudFront distributions; set TORIOKI_FRONTEND_DISTRIBUTION_ID explicitly.' >&2
+      exit 1
+    fi
+  elif [[ "$distribution_ids_output" != *'does not exist'* ]]; then
+    echo "$distribution_ids_output" >&2
     exit 1
   fi
 fi

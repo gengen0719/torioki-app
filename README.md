@@ -33,7 +33,7 @@ npm ci --prefix infrastructure
 bash infrastructure/scripts/setup-staging.sh
 ~~~
 
-東京リージョンの `ToriokiStagingFoundation` が、Lambda ZIP 用の非公開 S3 バケット、GitHub Actions 用 IAM ロール、CloudFormation 実行ロール、Lambda 実行ロール用の権限境界 `torioki-staging-api-runtime-boundary` を作成します。CloudFormation 実行ロールは、この権限境界を付けた場合に限り Lambda 実行ロールを作成・変更できます。セットアップは `/torioki/staging/session-key` が未作成の場合にだけ SSM SecureString として登録し、バケット名とロール ARN を出力します。また、既存の `ToriokiStaging` から `FrontendDistributionId` を読み取り、CloudFront 操作をそのディストリビューションに制限します。初回セットアップ時は `ToriokiStaging` がまだないため制限なしで Foundation を作成し、最初の staging デプロイ後にセットアップを再実行して制限を適用します。
+東京リージョンの `ToriokiStagingFoundation` が、Lambda ZIP 用の非公開 S3 バケット、GitHub Actions 用 IAM ロール、CloudFormation 実行ロール、Lambda 実行ロール用の権限境界 `torioki-staging-api-runtime-boundary` を作成します。CloudFormation 実行ロールは、この権限境界を付けた場合に限り Lambda 実行ロールを作成・変更できます。セットアップは `/torioki/staging/session-key` が未作成の場合にだけ SSM SecureString として登録し、バケット名とロール ARN を出力します。また、`ToriokiStaging` スタックに記録された CloudFront ディストリビューションリソースから ID を取得し、CloudFront 操作をそのディストリビューションに制限します。初回セットアップ時は `ToriokiStaging` がまだないため制限なしで Foundation を作成し、最初の staging デプロイ後にセットアップを再実行して制限を適用します。
 
 ### 2. LINE と GitHub の設定を入れる
 

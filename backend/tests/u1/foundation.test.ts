@@ -170,11 +170,13 @@ describe('staging setup CloudFront distribution lookup', () => {
       aws() {
         case "$1 $2" in
           "sts get-caller-identity") echo "$TORIOKI_AWS_ACCOUNT" ;;
-          "cloudformation describe-stacks")
+          "cloudformation describe-stack-resources")
             case "$MODE" in
               found) echo '${distributionId}' ;;
+              empty) printf '' ;;
+              multiple) printf '${distributionId}\\tE7Q2KWNCQYUAZ\\n' ;;
               missing) echo 'ValidationError: Stack does not exist' >&2; return 1 ;;
-              error) echo 'AccessDenied: describe-stacks denied' >&2; return 1 ;;
+              error) echo 'AccessDenied: describe-stack-resources denied' >&2; return 1 ;;
             esac
             ;;
           "ssm get-parameter") echo SecureString ;;
@@ -219,10 +221,26 @@ describe('staging setup CloudFront distribution lookup', () => {
     expect(result.stdout).toContain('npm distribution=unset');
   });
 
+  it('allows initial creation when the stack has no CloudFront distribution resource', () => {
+    const result = runSetup('empty');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('initial creation permissions are enabled');
+    expect(result.stdout).toContain('npm distribution=unset');
+  });
+
+  it('stops when the stack contains multiple CloudFront distributions', () => {
+    const result = runSetup('multiple');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'ToriokiStaging has multiple CloudFront distributions; set TORIOKI_FRONTEND_DISTRIBUTION_ID explicitly.',
+    );
+    expect(result.stdout).not.toContain('npm distribution=');
+  });
+
   it('stops on distribution lookup errors other than a missing stack', () => {
     const result = runSetup('error');
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('AccessDenied: describe-stacks denied');
+    expect(result.stderr).toContain('AccessDenied: describe-stack-resources denied');
     expect(result.stdout).not.toContain('npm distribution=');
   });
 });
