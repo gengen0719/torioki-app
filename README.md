@@ -22,7 +22,7 @@ GitHub リポジトリの **Settings → Secrets and variables → Actions** に
 
 ### 1. AWS のデプロイ基盤を作る
 
-Node.js 22、AWS CLI、東京リージョンでモダンブートストラップ済みの CDK 環境を用意します。CLI の認証情報には CDK デプロイロールへの切り替え権限と、`/torioki/staging/session-key` に対する `ssm:GetParameter`・`ssm:PutParameter` が必要です。CDK の CloudFormation 実行ロールには Foundation の IAM・S3 リソースを構築できる権限が必要です。IAM の Identity providers に `token.actions.githubusercontent.com` がある場合は、Audience に `sts.amazonaws.com` が含まれることを確認し、`TORIOKI_GITHUB_OIDC=existing` を指定します。プロバイダーがない場合は `create` を指定します。Foundation を更新するときは、初回と同じ値を使います。
+Node.js 22、AWS CLI、東京リージョンでモダンブートストラップ済みの CDK 環境を用意します。CLI の認証情報には CDK デプロイロールへの切り替え権限、`ToriokiStaging` スタックに対する `cloudformation:DescribeStackResources`、および `/torioki/staging/session-key` に対する `ssm:GetParameter`・`ssm:PutParameter` が必要です。CDK の CloudFormation 実行ロールには Foundation の IAM・S3 リソースを構築できる権限が必要です。IAM の Identity providers に `token.actions.githubusercontent.com` がある場合は、Audience に `sts.amazonaws.com` が含まれることを確認し、`TORIOKI_GITHUB_OIDC=existing` を指定します。プロバイダーがない場合は `create` を指定します。Foundation を更新するときは、初回と同じ値を使います。
 
 ~~~sh
 export TORIOKI_AWS_ACCOUNT='<12 桁の AWS アカウント ID>'
