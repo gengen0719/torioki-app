@@ -13,7 +13,7 @@
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
     "@fontsource/inter": "^5.3.1",
-    "@line/liff": "^2.32.0",
+    "@line/liff": "^2.32.1",
     "@mui/joy": "^5.0.0-beta.52",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.0",
